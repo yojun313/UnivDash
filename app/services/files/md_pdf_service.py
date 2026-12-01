@@ -256,7 +256,7 @@ def _nup(source: Path, target: Path, layout: str, theme: str = "light") -> None:
     # that were copied for every page into one
     for sheet in writer.pages:
         sheet.compress_content_streams()
-    writer.compress_identical_objects(remove_identicals=True, remove_orphans=True)
+    writer.compress_identical_objects()
     tmp = target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp")
     with tmp.open("wb") as handle:
         writer.write(handle)
