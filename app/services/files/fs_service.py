@@ -512,10 +512,18 @@ def write_file(path: str, content: str, expected_mtime_ns: int | None) -> dict:
     return info
 
 
-ZIP_MAX_BYTES = (
-    4 * 1024 * 1024 * 1024
-)  # folder download maximum (total before compression)
+# Folder download maximum (total before compression): settings_service.zip_max_bytes(), changed in Settings.
+# The zip is written to the server's disk first, so this much free space must also be left over.
+ZIP_DISK_RESERVE = 1024 * 1024 * 1024
 ZIP_MAX_FILES = 200_000
+
+
+def _size_text(size: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{size:.0f}{unit}" if unit == "B" else f"{size:.1f}{unit}"
+        size /= 1024
+    return ""
 
 
 def _git_files(directory: Path) -> list[Path] | None:
@@ -643,6 +651,7 @@ def zip_folder(
                 raise FsError(_("압축을 취소했습니다."))
     total = 0
     chosen = []
+    limit = settings_service.zip_max_bytes()
     for file in files:
         try:
             st = file.lstat()
@@ -661,10 +670,11 @@ def zip_folder(
         elif not statmod.S_ISREG(st.st_mode):
             continue
         total += st.st_size
-        if total > ZIP_MAX_BYTES:
+        if total > limit:
             raise FsError(
                 _(
-                    "폴더가 너무 큽니다 (최대 4GB). .gitignore 제외 옵션이나 하위 폴더로 받아 보십시오."
+                    "폴더가 너무 큽니다 (최대 {size}GB). 설정 › 업로드 · 파일에서 한도를 늘리거나, .gitignore 제외 옵션이나 하위 폴더로 받아 보십시오.",
+                    size=limit // (1024**3),
                 )
             )
         chosen.append((file, st.st_size))
@@ -688,6 +698,19 @@ def zip_folder(
 
     temp_dir = Path.home() / ".univdash" / "cache" / "zip"
     temp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        free = shutil.disk_usage(temp_dir).free
+    except OSError:
+        free = None
+    # the zip can be as large as the folder itself (already compressed files do not shrink)
+    if free is not None and free < total + ZIP_DISK_RESERVE:
+        raise FsError(
+            _(
+                "서버 디스크 공간이 부족해 압축 파일을 만들 수 없습니다 (폴더 {size}, 남은 공간 {free}).",
+                size=_size_text(total),
+                free=_size_text(free),
+            )
+        )
     fd, temp = tempfile.mkstemp(dir=temp_dir, suffix=".zip")
     os.close(fd)
     base = directory.name or "root"

@@ -1472,9 +1472,13 @@
 
   // The main agent ended its turn but subagents it started in the background are still at work: the window
   // stays 'working' (the server keeps it busy) and says why.
+  // An idle window whose agent left shells running in the background says so instead of plain 'Idle'.
+  // The server reports shells only when the agent's own turn has ended (recent ones keep the window 'working').
   const statusLabel = (w) => (w.status === 'busy' && w.background
     ? t('백그라운드 에이전트 {count}개 실행 중', { count: w.background })
-    : (STATUS[w.status] || STATUS.idle).label);
+    : w.shells && (w.status === 'idle' || w.status === 'busy')
+      ? t('백그라운드 셸 {count}개 실행 중', { count: w.shells })
+      : (STATUS[w.status] || STATUS.idle).label);
   function statusIcon(w, extra = '') {
     const status = STATUS[w.status] || STATUS.idle;
     return `<span class="status-icon st-${w.status} ${extra}" title="${statusLabel(w)}"><i class="fas ${status.icon}"></i></span>`;
@@ -3881,7 +3885,7 @@
         <div class="cu-head">
           ${busy
             ? `<span>${usageDot('running')}${t('{count} 실행', { count: count('running') })}</span><span>${usageDot('ok')}${t('{count} 사용', { count: count('ok') })}</span><span>${usageDot('error')}${t('{count} 오류', { count: count('error') })}</span>`
-            : `<span class="cu-idle">${t('대기 중')}</span>`}<span class="cu-total" title="${t('이 대화에서 지금까지 쓴 스킬 · 플러그인 · MCP · 서브에이전트 · 도구 가짓수')}">${t('이 대화 {count}가지', { count: data.total })}</span>
+            : `<span class="cu-idle">${idleText()}</span>`}<span class="cu-total" title="${t('이 대화에서 지금까지 쓴 스킬 · 플러그인 · MCP · 서브에이전트 · 도구 가짓수')}">${t('이 대화 {count}가지', { count: data.total })}</span>
           <button type="button" class="cu-btn" data-cu-all>[a] ${allOpen ? t('모두 접기') : t('모두 펼침')}</button>
           <button type="button" class="cu-btn cu-x" data-cu-close aria-label="${t('닫기')}"><i class="fas fa-xmark"></i></button>
         </div>
@@ -3900,6 +3904,8 @@
       const icon = current.running ? '<i class="fas fa-gear fa-spin us-spin"></i>' : `<span class="us-past">${t('방금')}</span>`;
       return `${icon}<b>${escapeHtml(label)}</b>${current.summary ? ` · ${escapeHtml(current.summary)}` : ''}${current.more ? ` <span class="us-past">+${current.more}</span>` : ''}`;
     }
+    // Idle, but shells the agent started in the background are still running (Claude Code's "3 shells")
+    const idleText = () => (usage.shells ? `<i class="fas fa-gear fa-spin us-spin"></i>${t('백그라운드 셸 {count}개 실행 중', { count: usage.shells })}` : t('대기 중'));
     const toolLabel = (name) => (name && name.startsWith('mcp__') ? name.split('__').slice(1).join(' · ') : name || t('도구'));
     // Bottom-bar traffic-light summary: while working, this question's running · used · errors; when idle, a dimmed 'Idle'
     function renderUsageSummary() {
@@ -3915,7 +3921,7 @@
       const past = data.recent.filter((r) => r.group !== 'builtin').map((r) => r.name);
       usageSummary.classList.toggle('idle', !busy);
       usageSummary.innerHTML = `<span class="us-light">${usageDot('running')}${n('running')}</span><span class="us-light">${usageDot('ok')}${n('ok')}</span><span class="us-light">${usageDot('error')}${n('error')}</span>`
-        + `<span class="us-text">${busy ? usageNowText(data.current, names) : t('대기 중')}</span>`;
+        + `<span class="us-text">${busy ? usageNowText(data.current, names) : idleText()}</span>`;
       const tool = data.current ? `${toolLabel(data.current.name)}${data.current.summary ? ` · ${data.current.summary}` : ''}` : '';
       const nowLine = !data.current ? '' : `${data.current.running ? t('실행 중: {tool}', { tool }) : t('방금: {tool}', { tool })}\n`;
       const counts = { run: n('running'), ok: n('ok'), err: n('error'), names: names.join(', ') };
@@ -4015,6 +4021,13 @@
     window.UnivDashChatUsage = {
       close: closeUsage,
       // Same criterion as the chat's 'Working' indicator: on change, redraw and reread right away
+      shells: (count) => {
+        if (count === (usage.shells || 0)) return;
+        usage.shells = count;
+        if (!usage.data?.available) return;
+        renderUsageSummary();
+        if (!chatUsage.classList.contains('hidden')) renderUsagePanel();
+      },
       busy: (busy) => {
         if (busy === usage.busy) return;
         usage.busy = busy;
@@ -4183,6 +4196,7 @@
         }
         // No working line on screen: the main agent is waiting for its background subagents
         if (w.background) return { kind: 'busy', text: t('백그라운드 에이전트 {count}개 실행 중…', { count: w.background }), live: '' };
+        if (w.shells) return { kind: 'busy', text: t('백그라운드 셸 {count}개 실행 중…', { count: w.shells }), live: '' };
         return { kind: 'busy', text: t('작업 중…'), live: liveOutput(all, all.length) };
       }
       return null;
@@ -4205,6 +4219,7 @@
       const w = currentWindow();
       const status = w && agentOf(w) && modeFor(w) === 'log' ? chatStatusFrom(screen, w) : null;
       window.UnivDashChatUsage?.busy(status?.kind === 'busy');
+      window.UnivDashChatUsage?.shells(w?.shells || 0);
       const key = JSON.stringify(status);
       if (key === lastStatusKey) return;
       lastStatusKey = key;
@@ -5981,7 +5996,8 @@
         const pill = $$in('.tp-agent');
         pill.className = `tp-agent ${w.agent ? `agent-pill agent-${w.agent}` : 'agent-pill agent-shell'}`;   // same colours as the main header
         pill.textContent = w.agent || 'shell';
-        const statusLabel = w.status === 'busy' && w.background ? t('백그라운드 에이전트 {count}개 실행 중', { count: w.background }) : (STATUS[w.status]?.label || '');
+        const statusLabel = w.status === 'busy' && w.background ? t('백그라운드 에이전트 {count}개 실행 중', { count: w.background })
+          : w.shells && (w.status === 'idle' || w.status === 'busy') ? t('백그라운드 셸 {count}개 실행 중', { count: w.shells }) : (STATUS[w.status]?.label || '');
         $$in('.tp-sub').textContent = [statusLabel, windowNote(w), w.path].filter(Boolean).join(' · ');
         const usage = $$in('.tp-usage');
         const html = R.usageMarkup(w.agent);

@@ -27,6 +27,9 @@ class SettingsUpdate(BaseModel):
     upload_ttl_days: float | None = Field(default=None, ge=0.5, le=30)
     viewer_max_mb: int | None = Field(default=None, ge=1, le=20)
     edit_max_mb: int | None = Field(default=None, ge=1, le=50)
+    zip_max_gb: int | None = Field(
+        default=None, ge=1, le=settings_service.ZIP_MAX_GB_LIMIT
+    )
 
 
 def _payload(value: settings_service.ServerSettings) -> dict:

@@ -165,6 +165,10 @@ class Window:
     # Background subagents of this conversation that are still at work. While there are any the window stays
     # 'busy' even when the main agent has ended its turn: it is woken again when they report.
     background: int = 0
+    # Background shells Claude Code says are still running (its footer: "· 3 shells ·"). While one of them was
+    # started recently the window stays 'busy' (the agent is waiting for it); older ones (a dev server, a
+    # forgotten loop) only change the wording of 'idle', so they cannot hold a window 'working' for days.
+    shells: int = 0
     agent: str | None = None
     title: str = ""
     path: str = ""
@@ -261,6 +265,28 @@ def _input_box(rows: list[str], agent: str | None) -> tuple[int, int] | None:
                 return i, i
         return None
     return None
+
+
+# Claude Code's footer below the input box: "⏵⏵ bypass permissions on · 3 shells · ↓ to manage"
+_CLAUDE_SHELLS = re.compile(r"(?:^|·)\s*(\d{1,3})\s+(?:shells?|bash(?:es)?)\s*(?:·|$)")
+
+
+def background_shells(tail: str, agent: str | None) -> int:
+    """How many background shells the Claude Code footer reports (0 when it shows none).
+
+    Only the lines below the input box are read, so the same words in the conversation never count.
+    """
+    if agent != "claude":
+        return 0
+    rows = [line.rstrip() for line in tail.splitlines() if line.strip()]
+    box = _input_box(rows, agent)
+    if box is None:
+        return 0
+    for row in rows[box[1] + 1 :]:
+        found = _CLAUDE_SHELLS.search(row)
+        if found:
+            return int(found.group(1))
+    return 0
 
 
 def has_input_box(lines: list[str], agent: str | None) -> bool:
@@ -434,10 +460,16 @@ def list_windows(with_status: bool = True) -> list[Window]:
                     )
                     if log:
                         if window.status == "idle":
+                            window.shells = background_shells(tail, window.agent)
                             window.background = transcript_service.background_running(
                                 log, window.agent, pane.pid
                             )
-                            if window.background:
+                            if window.background or (
+                                window.shells
+                                and transcript_service.fresh_shells(
+                                    pane.pid, window.agent
+                                )
+                            ):
                                 window.status = "busy"
                         items = transcript_service.read(log, window.agent, None, 300)[
                             "items"

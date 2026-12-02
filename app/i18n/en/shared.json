@@ -290,6 +290,8 @@
  "뷰어에서 열 텍스트 최대 크기": "Maximum text size to open in the viewer",
  "이보다 큰 텍스트 파일은 앞부분만 보여 주고 편집할 수 없습니다.": "Larger text files show only the beginning and cannot be edited.",
  "편집기 저장 최대 크기": "Maximum size the editor can save",
+ "폴더 다운로드 · 공유 최대 크기": "Maximum folder size to download or share",
+ "폴더를 내려받거나 링크로 공유할 때 묶을 수 있는 폴더 크기(압축 전)입니다. 압축 파일을 서버 디스크에 먼저 만들기 때문에 한도가 있습니다.": "The largest folder (before compression) that can be zipped for a download or a share link. There is a limit because the zip is first written to the server's disk.",
  "편집기에서 저장할 수 있는 파일 크기입니다.": "The largest file size that can be saved from the editor.",
  "설정을 저장했습니다.": "Settings saved.",
  "1MB ~ {max} 사이로 넣어 주십시오.": "Enter a value between 1MB and {max}.",

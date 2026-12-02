@@ -528,6 +528,7 @@
         if (m && (/…|\.\.\./.test(m[1]) || /interrupt/i.test(m[1])) && !/^⏵/.test(lines[i].trim())) return { kind: 'busy', text: m[1].trim(), out: liveOutput(lines, i) };
       }
       if (live.background) return { kind: 'busy', text: t('백그라운드 에이전트 {count}개 실행 중…', { count: live.background }), out: '' };
+      if (live.shells) return { kind: 'busy', text: t('백그라운드 셸 {count}개 실행 중…', { count: live.shells }), out: '' };
       return { kind: 'busy', text: t('작업 중…'), out: liveOutput(lines, lines.length) };
     }
     return { kind: 'idle' };
@@ -545,8 +546,10 @@
     if (status) {
       stateEl.className = `vw-state ${status.kind}`;
       $('vwStateText').textContent = status.kind === 'busy'
-        ? (live.background ? t('백그라운드 에이전트 {count}개 실행 중', { count: live.background }) : t('작업 중'))
-        : status.kind === 'waiting' ? t('응답 필요') : t('대기');
+        ? (live.background ? t('백그라운드 에이전트 {count}개 실행 중', { count: live.background })
+          : live.shells ? t('백그라운드 셸 {count}개 실행 중', { count: live.shells }) : t('작업 중'))
+        : status.kind === 'waiting' ? t('응답 필요')
+          : live.shells ? t('백그라운드 셸 {count}개 실행 중', { count: live.shells }) : t('대기');
     }
     const tools = status && status.kind === 'busy' ? runningTools() : [];
     const key = JSON.stringify([status, tools.map((item) => [item.id, item.name, item.summary]), liveOpen]);

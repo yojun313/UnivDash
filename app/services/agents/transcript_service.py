@@ -118,6 +118,35 @@ def _agent_process(pane_pid: int, agent: str) -> psutil.Process | None:
     return None
 
 
+# A background shell holds its window 'working' only this long after it was started: a job the agent is waiting
+# for ends well within it, while a dev server or a forgotten loop must not keep the window working for days.
+SHELL_BUSY_FOR = 60 * 60
+
+
+def fresh_shells(pane_pid: int, agent: str) -> int:
+    """Shells Claude Code started (its own children, run through its shell snapshot) within SHELL_BUSY_FOR."""
+    if agent != "claude":
+        return 0
+    proc = _agent_process(pane_pid, agent)
+    if proc is None:
+        return 0
+    now = time.time()
+    count = 0
+    try:
+        children = proc.children()
+    except psutil.Error:
+        return 0
+    for child in children:
+        try:
+            if now - child.create_time() >= SHELL_BUSY_FOR:
+                continue
+            if "shell-snapshots" in " ".join(child.cmdline()[:3]):
+                count += 1
+        except psutil.Error:
+            continue
+    return count
+
+
 def _inside(path: Path, root: Path) -> bool:
     try:
         path.resolve().relative_to(root)

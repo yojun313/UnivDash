@@ -4,6 +4,8 @@
  "서브에이전트": "Sub-agent",
  "[이미지]": "[image]",
  "백그라운드 에이전트 {count}개 실행 중": "{count} background agent(s) running",
+ "백그라운드 셸 {count}개 실행 중": "{count} background shell(s) running",
+ "백그라운드 셸 {count}개 실행 중…": "{count} background shell(s) running…",
  "백그라운드 에이전트 {count}개 실행 중…": "{count} background agent(s) running…",
  "업로드 중 {done}/{total} · {pct}%": "Uploading {done}/{total} · {pct}%",
  "업로드 {done}개 완료 · {failed}개 실패": "{done} uploaded · {failed} failed",

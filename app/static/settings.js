@@ -57,6 +57,7 @@
   const TTL_OPTIONS = [[0.5, t('12시간')], [1, t('1일')], [3, t('3일')], [7, t('7일')], [14, t('14일')], [30, t('30일')]];
   const VIEWER_OPTIONS = [1, 2, 5, 10, 20];
   const EDIT_OPTIONS = [5, 10, 20, 50];
+  const ZIP_OPTIONS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
 
   const mb = (n) => (n >= 1024 && n % 1024 === 0 ? `${n / 1024}GB` : n >= 1024 ? `${(n / 1024).toFixed(1)}GB` : `${n}MB`);
   const switchHtml = (id, title, desc, on) => `
@@ -352,6 +353,10 @@
       <div class="ud-set-row">
         <div class="ud-set-text"><p class="ud-set-title">${t('편집기 저장 최대 크기')}</p><p class="ud-set-desc">${t('편집기에서 저장할 수 있는 파일 크기입니다.')}</p></div>
         ${selectHtml('edit_max_mb', EDIT_OPTIONS.map((n) => [n, `${n}MB`]), s.edit_max_mb)}
+      </div>
+      <div class="ud-set-row">
+        <div class="ud-set-text"><p class="ud-set-title">${t('폴더 다운로드 · 공유 최대 크기')}</p><p class="ud-set-desc">${t('폴더를 내려받거나 링크로 공유할 때 묶을 수 있는 폴더 크기(압축 전)입니다. 압축 파일을 서버 디스크에 먼저 만들기 때문에 한도가 있습니다.')}${server.disk_free != null ? ` ${t('서버 디스크 남은 공간 <b>{free}</b>.', { free: bytes(server.disk_free) })}` : ''}</p></div>
+        ${selectHtml('zip_max_gb', [...new Set([...ZIP_OPTIONS, s.zip_max_gb])].sort((a, b) => a - b).map((n) => [n, n >= 1024 ? `${n / 1024}TB` : `${n}GB`]), s.zip_max_gb)}
       </div>`;
   }
 

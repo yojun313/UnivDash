@@ -1,4 +1,4 @@
-"""Server settings (values changed in the Settings window): maximum upload size, attachment retention, maximum viewer · edit size.
+"""Server settings (values changed in the Settings window): maximum upload size, attachment retention, maximum viewer · edit size, maximum folder download size.
 
 - Saved to settings.json (mode 600) in the data folder. A missing value falls back to the environment variable, then the default.
 - Out-of-range values are not saved (pydantic validation). On read, the file is not re-read while its modification time is unchanged.
@@ -17,6 +17,10 @@ from app.paths import data_dir
 # The browser sends large files in 32MB pieces (chunk_upload), so the proxy's request size limit does not matter.
 # Only an upper bound for validation is kept (1TB). In practice the server's free disk space is also checked on upload.
 UPLOAD_MAX_MB_LIMIT = 1024 * 1024
+# Folder download · folder share: the zip is first written to a file on the server's disk, so the folder size
+# is capped (default 4GB). The free disk space is checked as well when the zip is made.
+ZIP_MAX_GB_DEFAULT = 4
+ZIP_MAX_GB_LIMIT = 1024
 
 
 def _env_float(name: str, default: float) -> float:
@@ -37,6 +41,9 @@ class ServerSettings(BaseModel):
         ge=1, le=20
     )  # maximum size opened as text in the file viewer
     edit_max_mb: int = Field(ge=1, le=50)  # maximum size the editor can save
+    zip_max_gb: int = Field(
+        ge=1, le=ZIP_MAX_GB_LIMIT
+    )  # maximum folder size (before compression) for a folder download · folder share
 
 
 def defaults() -> ServerSettings:
@@ -47,6 +54,12 @@ def defaults() -> ServerSettings:
         upload_ttl_days=min(30, max(0.5, _env_float("UNIVDASH_UPLOAD_TTL_DAYS", 1))),
         viewer_max_mb=2,
         edit_max_mb=5,
+        zip_max_gb=int(
+            min(
+                ZIP_MAX_GB_LIMIT,
+                max(1, _env_float("UNIVDASH_ZIP_MAX_GB", ZIP_MAX_GB_DEFAULT)),
+            )
+        ),
     )
 
 
@@ -112,3 +125,7 @@ def viewer_max_bytes() -> int:
 
 def edit_max_bytes() -> int:
     return get().edit_max_mb * 1024 * 1024
+
+
+def zip_max_bytes() -> int:
+    return get().zip_max_gb * 1024 * 1024 * 1024

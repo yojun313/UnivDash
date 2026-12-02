@@ -427,6 +427,7 @@ def live(share: dict) -> dict:
     result = {
         "status": status,
         "background": int(getattr(window, "background", 0) or 0),
+        "shells": int(getattr(window, "shells", 0) or 0),
         "screen": "",
     }
     if status != "idle":
@@ -475,7 +476,7 @@ def chat(share: dict, start: int | None, limit: int) -> dict | None:
     try:
         result["live"] = live(share)
     except (KeyError, TmuxError, OSError):
-        result["live"] = {"status": "idle", "background": 0, "screen": ""}
+        result["live"] = {"status": "idle", "background": 0, "shells": 0, "screen": ""}
     result["hash"] = hashlib.sha256(
         json.dumps(result, ensure_ascii=False, sort_keys=True).encode()
     ).hexdigest()[:24]
