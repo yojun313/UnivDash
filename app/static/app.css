@@ -2209,6 +2209,16 @@ html[data-ui-theme-mode="light"] .dom-modal-actions .dom-danger { background: #d
 .llm-badge.off { background: rgba(148,163,184,0.18); }
 .llm-badge.warn { background: rgba(245,158,11,0.18); color: rgb(217,119,6); opacity: 1; }
 .llm-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 10px; font-size: 11px; font-weight: 800; white-space: nowrap; color: inherit; background: rgba(148,163,184,0.14); border: 1px solid rgba(148,163,184,0.22); cursor: pointer; }
+.llm-setup { margin-top: 10px; }
+.llm-setup.hidden, .llm-setup .hidden { display: none; }
+.llm-setup-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.llm-setup-stage { font-size: 11px; font-weight: 700; opacity: .8; }
+.llm-setup-stage.failed { color: #fbbf24; opacity: 1; }
+.llm-setup-log, .llm-setup-cmd { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(2,6,23,0.55); border: 1px solid rgba(148,163,184,0.18); white-space: pre-wrap; word-break: break-all; }
+.llm-setup-log { max-height: 180px; overflow: auto; }
+.llm-setup-steps { margin: 4px 0 6px 18px; list-style: decimal; font-size: 12px; line-height: 1.7; }
+html[data-ui-theme-mode="light"] .llm-setup-log, html[data-ui-theme-mode="light"] .llm-setup-cmd { background: rgba(15,23,42,0.06); }
+.llm-btn:disabled { opacity: .5; cursor: default; }
 .llm-btn:hover { background: rgba(148,163,184,0.24); }
 .llm-btn.primary { background: rgba(59,130,246,0.85); border-color: transparent; color: #fff; }
 .llm-btn.danger { color: #f87171; }

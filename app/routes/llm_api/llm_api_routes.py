@@ -22,7 +22,7 @@ from app.i18n import _
 from app.security import LoginRateLimiter, client_key
 from app.services.core.auth_service import AuthService
 from app.services.llm_api import llm_api_service as llm
-from app.services.llm_api import llm_sandbox
+from app.services.llm_api import llm_sandbox, llm_setup
 from app.services.llm_api.llm_api_service import ApiError
 
 router = APIRouter()
@@ -579,6 +579,30 @@ def _bad(error: Exception):
 @router.get("/api/llm/state", dependencies=api_auth)
 async def llm_state():
     return await asyncio.to_thread(llm.state)
+
+
+class SetupBody(BaseModel):
+    # the sudo password, only when sudo asks for one: used for that single run, never stored or logged
+    password: str | None = Field(default=None, max_length=256)
+
+
+@router.get("/api/llm/setup", dependencies=api_auth)
+async def llm_setup_state():
+    """What the isolated execution environment (Docker · base image) still needs, and the running setup job."""
+    return await asyncio.to_thread(llm_setup.plan)
+
+
+@router.post("/api/llm/setup")
+async def llm_setup_start(
+    body: SetupBody, user: str = Depends(AuthService.require_user)
+):
+    """Installs · starts Docker, grants access and pulls the base image (one job at a time)."""
+    try:
+        job = llm_setup.start(body.password, after=sync_sandbox)
+    except llm_setup.SetupError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    logger.info("LLM sandbox setup started · user=%s", user)
+    return {"job": job}
 
 
 class SettingsBody(BaseModel):

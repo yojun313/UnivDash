@@ -163,7 +163,7 @@ Works in any modern browser on desktop, tablet and phone · installable as an ap
 
 - **Linux** with **tmux** (developed on Ubuntu with tmux 3.4) and **Python 3.12+** (installed by uv). macOS is not tested yet; on Windows use WSL.
 - At least one agent CLI inside tmux: **Claude Code**, **Codex** or **Antigravity CLI** (`agy`). Missing ones can be installed for you at start-up.
-- Optional: **Node.js + PM2** (server page), **Docker** (OpenAI-compatible API), **poppler-utils** and **LibreOffice** (PDF and Office preview), **ffmpeg** (HEIC / TIFF images).
+- Optional: **Node.js + PM2** (server page), **Docker** (OpenAI-compatible API; the AI page can install and set it up for you with **Set up automatically**, or run `sudo bash tools/install_llm_sandbox.sh <user>`), **poppler-utils** and **LibreOffice** (PDF and Office preview), **ffmpeg** (HEIC / TIFF images).
 
 ## Configuration
 

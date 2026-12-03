@@ -137,6 +137,12 @@ def problem() -> str | None:
     return _(reason[0], **reason[1])
 
 
+def reset_check() -> None:
+    """Forget the cached answer of problem() (after Docker was installed or changed)."""
+    global _ready_cache
+    _ready_cache = (0.0, "unchecked")
+
+
 def _check() -> tuple[str, dict] | None:
     """The reason as (Korean source text, placeholder values), or None when isolation works."""
     docker = docker_bin()
@@ -153,9 +159,7 @@ def _check() -> tuple[str, dict] | None:
             detail = done.stderr.decode("utf-8", "replace").lower()
             if "no such image" in detail:
                 return (
-                    N_(
-                        "격리용 이미지({image})가 없습니다. 서버에서 docker pull {image} 를 한 번 실행해 주십시오."
-                    ),
+                    N_("격리용 이미지({image})가 아직 없습니다."),
                     {"image": IMAGE},
                 )
             return (

@@ -36,6 +36,13 @@
                         <div class="glass-soft rounded-xl p-3.5">
                             <p class="text-[10px] font-bold uppercase tracking-wider text-white/40">{{ t("지금") }}</p>
                             <p id="llmNow" class="mt-1.5 text-sm text-white/80">—</p>
+                            <div id="llmSetup" class="llm-setup hidden">
+                                <div class="llm-setup-row">
+                                    <button type="button" id="llmSetupRun" class="llm-btn primary"><i class="fas fa-wand-magic-sparkles"></i> {{ t("자동으로 설정") }}</button>
+                                    <span id="llmSetupStage" class="llm-setup-stage"></span>
+                                </div>
+                                <pre id="llmSetupLog" class="llm-setup-log hidden"></pre>
+                            </div>
                             <p class="mt-1.5 text-[10px] text-white/40">{{ t("꺼져 있으면 <code>/llm/v1</code> 주소는 없는 주소처럼(404) 응답합니다.")|safe }}</p>
                         </div>
                     </div>

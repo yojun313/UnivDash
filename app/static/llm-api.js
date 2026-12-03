@@ -57,6 +57,80 @@
   const baseUrl = () => `${location.origin}/llm/v1`;
   const sw = (on, attrs, label) => `<button type="button" class="pmd-mode-switch${on ? ' on' : ''}" aria-pressed="${on}" aria-label="${escapeHtml(label)}" ${attrs}></button>`;
 
+  // ── Preparing the isolated environment (Docker · base image) from this page: /api/llm/setup ──
+  let setupJob = null;      // the last job state the server reported
+  let setupTimer = 0;
+  const SETUP_STAGES = { check: t('확인하는 중'), root: t('Docker 설치 · 시작 · 권한 설정 중'), pull: t('격리용 이미지 받는 중'), container: t('격리 컨테이너 시작하는 중') };
+  const SETUP_STEPS = {
+    install: t('Docker 설치 (시스템 패키지)'), start: t('Docker 서비스 시작 · 부팅 때 자동 시작'),
+    access: t('이 서버 계정이 Docker 를 쓸 수 있게 권한 부여'), pull: t('격리용 이미지 받기'),
+  };
+  function renderSetup() {
+    const problem = state?.sandbox?.problem || '';
+    const running = setupJob?.state === 'running';
+    const show = !!problem || running || setupJob?.state === 'failed';
+    $('llmSetup').classList.toggle('hidden', !show);
+    if (!show) return;
+    $('llmSetupRun').disabled = running;
+    $('llmSetupRun').classList.toggle('hidden', !problem && !running);
+    const stage = $('llmSetupStage');
+    stage.className = `llm-setup-stage ${setupJob?.state || ''}`;
+    stage.innerHTML = running ? `<i class="fas fa-circle-notch fa-spin"></i> ${escapeHtml(SETUP_STAGES[setupJob.stage] || t('설정하는 중'))}`
+      : setupJob?.state === 'failed' ? `<i class="fas fa-triangle-exclamation"></i> ${escapeHtml(setupJob.error || t('설정하지 못했습니다.'))}` : '';
+    const log = $('llmSetupLog');
+    const lines = setupJob?.lines || [];
+    const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+    log.classList.toggle('hidden', !lines.length || (!running && setupJob?.state !== 'failed'));
+    log.textContent = lines.join('\n');
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+  async function pollSetup() {
+    clearTimeout(setupTimer);
+    try {
+      const plan = await api('/api/llm/setup');
+      const before = setupJob?.state;
+      setupJob = plan.job;
+      if (before === 'running' && setupJob.state !== 'running') {
+        if (setupJob.state === 'done') toast(t('격리 실행 환경을 준비했습니다.'), 'success');
+        await load(true);
+      }
+    } catch { /* the server may be busy for a moment: try again */ }
+    renderSetup();
+    if (setupJob?.state === 'running') setupTimer = setTimeout(pollSetup, 1200);
+  }
+  async function startSetup(password) {
+    const result = await api('/api/llm/setup', { method: 'POST', body: password ? { password } : {} });
+    setupJob = result.job;
+    renderSetup();
+    setupTimer = setTimeout(pollSetup, 800);
+  }
+  $('llmSetupRun').addEventListener('click', async () => {
+    let plan;
+    try { plan = await api('/api/llm/setup'); } catch (error) { toast(error.message, 'error'); return; }
+    setupJob = plan.job;
+    if (plan.job.state === 'running') { pollSetup(); return; }
+    if (plan.ready) { await load(true); return; }
+    const steps = plan.steps.map((s) => `<li>${escapeHtml(SETUP_STEPS[s] || s)}${s === 'pull' ? ` <code>${escapeHtml(plan.image)}</code>` : ''}</li>`).join('');
+    const manual = `<p class="text-[11px] opacity-60 leading-5">${t('직접 하려면 서버 터미널에서 실행하십시오:')}</p><pre class="llm-setup-cmd">${escapeHtml(plan.command)}</pre>`;
+    const notes = !plan.needs_root ? ''
+      : `<p class="text-[11px] opacity-70 leading-5">${t('Docker 를 쓸 수 있는 계정은 이 서버의 관리자(root) 권한을 얻을 수 있습니다. Docker 가 원래 그렇게 동작합니다.')}</p>`
+        + (plan.sudo === 'password' ? `<p class="text-[11px] opacity-70 leading-5">${t('비밀번호는 이번 실행에서 sudo 에만 전달하고 저장하거나 기록하지 않습니다.')}</p>` : '')
+        + (plan.sudo === 'unavailable' ? `<p class="text-[11px] leading-5" style="color:#fbbf24">${t('이 서버에는 sudo 가 없어 자동으로 설치할 수 없습니다. 관리자 권한으로 아래 명령을 실행해 주십시오.')}</p>` : '')
+        + (plan.relogin ? `<p class="text-[11px] leading-5" style="color:#fbbf24">${t('이미 docker 그룹에 들어 있지만 실행 중인 서버에는 아직 적용되지 않았습니다. 계속하면 지금 바로 쓸 수 있게 권한을 다시 줍니다.')}</p>` : '')
+        + manual;
+    ui().formSheet({
+      title: t('격리 실행 환경 설정'), subtitle: t('이 서버 계정: {user}', { user: plan.user }), submitLabel: t('설정 시작'),
+      fields: plan.needs_root && plan.sudo === 'password'
+        ? [{ name: 'password', type: 'password', label: t('{user} 의 sudo 비밀번호', { user: plan.user }), maxlength: 256, autocomplete: 'off' }] : [],
+      extraHtml: `<p class="text-[12px] leading-5">${t('다음을 순서대로 실행합니다.')}</p><ol class="llm-setup-steps">${steps}</ol>${notes}`,
+      async onSubmit(values) {
+        if (plan.needs_root && plan.sudo === 'unavailable') throw new Error(t('이 서버에는 sudo 가 없어 자동으로 설치할 수 없습니다. 관리자 권한으로 아래 명령을 실행해 주십시오.'));
+        if (plan.needs_root && plan.sudo === 'password' && !values.password) throw new Error(t('sudo 비밀번호를 입력해 주십시오.'));
+        await startSetup(values.password || '');
+      },
+    });
+  });
+
   function render() {
     if (!state) return;
     const usable = state.providers.some((p) => p.enabled && p.installed && p.accounts.some((a) => a.enabled && !a.expired));
@@ -73,6 +147,8 @@
     $('llmNow').textContent = sandboxProblem ? t('{problem} 격리 없이는 실행하지 않습니다.', { problem: sandboxProblem }) : state.enabled
       ? t('처리 중 {active}건 · 동시에 최대 {max}건 · 쓸 수 있는 토큰 {tokens}개', { active: state.active, max: state.max_concurrency, tokens: liveTokens })
       : t('서버가 꺼져 있습니다. 켜면 토큰을 가진 프로그램이 바로 쓸 수 있습니다.');
+
+    renderSetup();
 
     $('llmProviders').innerHTML = state.providers.map((p) => {
       const accounts = p.accounts.length ? p.accounts.map((a) => `
@@ -339,5 +415,6 @@
 
   showTab(location.hash === '#api' ? 'api' : 'usage', false);
   // Even on the usage tab, the green dot on the tab shows whether the server is on
+  pollSetup();
   if (location.hash !== '#api') api('/api/llm/state').then((data) => { state = data; $('llmTabDot').classList.toggle('hidden', !data.enabled); }).catch(() => {});
 })();
