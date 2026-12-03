@@ -1015,8 +1015,19 @@
   $('gitCommitStageAll').addEventListener('change', updateCommitCount);
 
   // ── AI commit message (like VS Code Copilot): send the changes to commit to an OpenAI-compatible API and get a message back ──
-  // The settings (URL · model · token) are stored on the server only, and the token never comes back to the browser.
+  // The settings (URL · model · token) are stored on the server only. A saved token reaches the browser only when its Copy button is pressed.
   const UI = () => window.UnivDashUI;
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return; } catch { /* no clipboard permission (http · old browser): fall back */ }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    if (!ok) throw new Error(t('복사하지 못했습니다.'));
+  }
   async function aiSettingsSheet({ thenGenerate = false } = {}) {
     let current;
     try { current = await api('/api/git/ai/settings'); } catch (error) { toast(error.message, 'error'); return; }
@@ -1031,7 +1042,12 @@
         { name: 'base_url', label: t('API 주소 (Base URL)'), value: current.base_url, placeholder: 'https://api.openai.com/v1', maxlength: 500 },
         { name: 'token', label: current.token_set ? t('Bearer 토큰 (저장됨 · 바꿀 때만 입력)') : t('Bearer 토큰'), value: '', placeholder: current.token_set ? t('••••••••  (비워 두면 그대로)') : 'sk-...', maxlength: 1000 },
       ],
-      extraHtml: `<div class="text-xs text-white/60" data-model-status>${current.model ? t('현재 선택 모델: {model}', { model: escapeHtml(current.model) }) : t('주소를 입력하면 사용 가능한 모델을 자동으로 확인합니다.')}</div>
+      extraHtml: `${current.token_set ? `<button type="button" class="sheet-cancel git-ai-copy" data-copy-token="primary"><i class="fas fa-copy"></i> ${t('저장된 토큰 복사')}</button>` : ''}
+        <label>${t('모델')}<select name="model" data-primary-model>
+            <option value="">${t('자동 선택')}</option>
+            ${current.model ? `<option value="${escapeHtml(current.model)}" selected>${escapeHtml(current.model)}</option>` : ''}
+          </select></label>
+        <div class="text-xs text-white/60" data-model-status>${current.model ? t('현재 선택 모델: {model}', { model: escapeHtml(current.model) }) : t('주소를 입력하면 사용 가능한 모델을 자동으로 확인합니다.')}</div>
         <label>${t('메시지 언어')}<select name="language">
           <option value="auto" ${current.language === 'auto' ? 'selected' : ''}>${t('자동 (최근 커밋과 같은 언어)')}</option>
           <option value="ko" ${current.language === 'ko' ? 'selected' : ''}>한국어</option>
@@ -1042,6 +1058,7 @@
           <label>${current.fallback_token_set ? t('OpenAI API 키 (저장됨 · 바꿀 때만 입력)') : t('OpenAI API 키')}
             <input name="fallback_token" type="password" autocomplete="new-password" maxlength="1000" spellcheck="false" autocapitalize="off"
               placeholder="${current.fallback_token_set ? t('••••••••  (비워 두면 그대로)') : 'sk-...'}"></label>
+          ${current.fallback_token_set ? `<button type="button" class="sheet-cancel git-ai-copy" data-copy-token="fallback"><i class="fas fa-copy"></i> ${t('저장된 키 복사')}</button>` : ''}
           <label>${t('모델')}<span class="git-ai-model-row"><select name="fallback_model" data-fallback-model>
               ${current.fallback_model ? `<option value="${escapeHtml(current.fallback_model)}" selected>${escapeHtml(current.fallback_model)}</option>` : `<option value="">${t('(사용 안 함)')}</option>`}
             </select><button type="button" class="sheet-cancel" data-fallback-load>${t('목록 불러오기')}</button></span></label>
@@ -1055,6 +1072,14 @@
         token.autocomplete = 'new-password';
         const baseUrl = body.querySelector('input[name="base_url"]');
         const modelStatus = body.querySelector('[data-model-status]');
+        const modelSelect = body.querySelector('[data-primary-model]');
+        body.querySelectorAll('[data-copy-token]').forEach((button) => button.addEventListener('click', async () => {
+          try {
+            const data = await api('/api/git/ai/token', { method: 'POST', body: { target: button.dataset.copyToken } });
+            await copyText(data.token);
+            toast(t('클립보드에 복사했습니다.'), 'success');
+          } catch (error) { toast(error.message || t('복사하지 못했습니다.'), 'error'); }
+        }));
         const discover = async () => {
           const url = baseUrl.value.trim().replace(/\/+$/, '');
           if (!url) { modelStatus.textContent = t('API 주소를 입력해 주십시오.'); return false; }
@@ -1065,9 +1090,11 @@
             if (request !== modelRequest) return false;
             selectedModel = data.model;
             modelForUrl = url;
-            modelStatus.textContent = data.models.length > 1
-              ? t('자동 선택 모델: {model} · 외 {count}개', { model: data.model, count: data.models.length - 1 })
-              : t('자동 선택 모델: {model}', { model: data.model });
+            // the list of this address: keep the chosen model when it is still offered, otherwise back to automatic
+            const keep = modelSelect.value;
+            modelSelect.innerHTML = `<option value="">${t('자동 선택 ({model})', { model: escapeHtml(data.model) })}</option>`
+              + data.models.map((m) => `<option value="${escapeHtml(m)}"${m === keep ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
+            modelStatus.textContent = t('쓸 수 있는 모델 {count}개', { count: data.models.length });
             return true;
           } catch (error) {
             if (request === modelRequest) modelStatus.textContent = error.message;
@@ -1115,6 +1142,7 @@
           if (modelForUrl !== url || !selectedModel) await body._discoverModel().catch(() => false);
           if (modelForUrl === url && selectedModel) primaryModel = selectedModel;
           else if (url === (current.base_url || '').replace(/\/+$/, '')) primaryModel = current.model || '';
+          if (values.model) primaryModel = values.model;   // a model picked by hand wins over the automatic one
         }
         const token = values.clear_token ? '' : (values.token ? values.token : null);
         const clearFallback = Boolean(values.clear_fallback);

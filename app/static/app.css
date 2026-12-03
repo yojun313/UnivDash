@@ -1796,6 +1796,7 @@ html[data-ui-theme-mode="light"] .git-ai-gear { color: #64748b; border-color: rg
 .git-ai-fallback { display: grid; gap: 10px; margin-top: 4px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1); }
 .git-ai-fallback-head { display: grid; gap: 2px; font-size: 12px; }
 .git-ai-fallback-head span { font-size: 11px; opacity: .6; }
+.git-ai-copy { justify-self: start; padding: 6px 12px; font-size: 12px; }
 .git-ai-model-row { display: flex; gap: 8px; align-items: stretch; }
 .git-ai-model-row select { flex: 1; min-width: 0; }
 .git-ai-model-row button { flex: none; padding: 0 12px; white-space: nowrap; }

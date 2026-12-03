@@ -1,6 +1,7 @@
 """Git management (a feature moved over from PM2Dash)."""
 
 import asyncio
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -106,6 +107,27 @@ async def save_ai_settings(body: AISettingsRequest):
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+class AITokenRequest(BaseModel):
+    target: str = Field(default="primary", pattern=r"^(primary|fallback)$")
+
+
+@router.post("/api/git/ai/token")
+async def reveal_ai_token(
+    body: AITokenRequest, user: str = Depends(AuthService.require_user)
+):
+    """The saved API key, so it can be copied from the settings sheet (never part of the settings answer)."""
+    from app.services.git import ai_commit_service
+
+    try:
+        token = await asyncio.to_thread(ai_commit_service.saved_token, body.target)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    logging.getLogger(__name__).info(
+        "AI commit key copied · user=%s target=%s", user, body.target
+    )
+    return {"token": token}
 
 
 @router.post("/api/git/ai/models", dependencies=api_auth)

@@ -67,6 +67,14 @@ def public_settings() -> dict:
     }
 
 
+def saved_token(target: str) -> str:
+    """The saved key itself, for the Copy button of the settings sheet (signed-in owner only)."""
+    token = _read().get("fallback_token" if target == "fallback" else "token") or ""
+    if not token:
+        raise ValueError(_("저장된 키가 없습니다."))
+    return token
+
+
 def _primary_ready(data: dict) -> bool:
     # even with an empty model, an address is enough: /models is checked again at use (saved while the local server was off)
     return bool(data.get("base_url"))

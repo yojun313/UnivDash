@@ -424,5 +424,12 @@
  "원격 저장소 변경": "Change remote",
  "git remote set-url 로 주소를 바꿉니다. 브랜치와 커밋은 그대로이며, 이후 Fetch · Pull · Push 가 새 주소로 갑니다.": "Changes the address with git remote set-url. Branches and commits stay as they are; Fetch, Pull and Push then go to the new address.",
  "원격 저장소 주소 변경": "Change remote address",
- "주소 변경": "Change address"
+ "주소 변경": "Change address",
+ "저장된 토큰 복사": "Copy saved token",
+ "저장된 키 복사": "Copy saved key",
+ "자동 선택": "Automatic",
+ "자동 선택 ({model})": "Automatic ({model})",
+ "클립보드에 복사했습니다.": "Copied to the clipboard.",
+ "복사하지 못했습니다.": "Could not copy.",
+ "저장된 키가 없습니다.": "No key is saved."
 }
