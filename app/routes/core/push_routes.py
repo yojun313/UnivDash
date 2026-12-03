@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.i18n import _
-from app.services.core import push_service
+from app.services.core import push_service, settings_service
 from app.services.core.auth_service import AuthService
 
 router = APIRouter()
@@ -89,7 +89,7 @@ async def push_test(body: Device):
         raise HTTPException(status_code=400, detail=_("잘못된 기기 ID 입니다."))
     results = await push_service.send(
         {
-            "title": _("UnivDash 테스트 알림"),
+            "title": _("{name} 테스트 알림", name=settings_service.site_name()),
             "body": _("에이전트 작업이 끝나면 이렇게 알려 드립니다."),
             "tag": "univdash-test",
             "url": "/",

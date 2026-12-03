@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="robots" content="noindex, nofollow">
-    <title>Login - UnivDash</title>
+    <title>Login - {{ site_name() }}</title>
     {% include '_theme.html' %}
     <style>
         .blob {
@@ -39,7 +39,7 @@
             <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-purple-600 text-white shadow-lg shadow-blue-900/40 mb-4">
                 <i class="fas fa-terminal text-xl"></i>
             </div>
-            <h1 class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-400">UnivDash</h1>
+            <h1 class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-400">{{ site_name() }}</h1>
             <p class="text-sm text-white/50 mt-1">{{ t("관리자 계정으로 로그인하십시오") }}</p>
         </div>
 

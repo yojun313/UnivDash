@@ -47,6 +47,7 @@
     { id: 'notify', icon: 'fa-bell', label: t('알림'), desc: t('에이전트 · Git · 진동') },
     { id: 'monitor', icon: 'fa-gauge-high', label: t('사이드바'), desc: t('Overview · 서버 상태 (CPU · GPU …)') },
     { id: 'keys', icon: 'fa-keyboard', label: t('단축키'), desc: t('키 바꾸기 · 설정 내보내기 / 불러오기') },
+    { id: 'site', icon: 'fa-signature', label: t('사이트'), desc: t('사이트 이름'), server: true },
     { id: 'upload', icon: 'fa-cloud-arrow-up', label: t('업로드 · 파일'), desc: t('최대 크기 · 보관 · 뷰어'), server: true },
     { id: 'devices', icon: 'fa-shield-halved', label: t('로그인 · 보안'), desc: t('패스키 · 이중 인증 · 비밀번호 · 로그인 기기'), server: true },
   ];
@@ -329,6 +330,16 @@
     if (id === 'devices') return devicesSection();
     if (id === 'editor') return SWITCHES[id].map(([key, title, desc, read]) => switchHtml(key, title, desc, read())).join('');
     if (!server) return `<p class="ud-set-note"><i class="fas fa-circle-notch fa-spin"></i> ${t('서버 설정을 불러오는 중…')}</p>`;
+    if (id === 'site') {
+      return `
+      <div class="ud-set-row ud-set-col">
+        <div class="ud-set-text"><p class="ud-set-title">${t('사이트 이름')}</p><p class="ud-set-desc">${t('UnivDash 대신 보일 이름입니다. 왼쪽 위 제목 · 브라우저 탭 · 로그인 화면 · 홈 화면 앱 · 알림에 쓰입니다. 비워 두면 기본 이름으로 돌아갑니다.')}</p></div>
+        <div class="ud-set-number">
+          <input type="text" value="${esc(s.site_name)}" maxlength="${server.limits.site_name || 40}" placeholder="${esc(server.defaults.site_name || 'UnivDash')}" data-server-text="site_name" autocomplete="off" spellcheck="false" aria-label="${t('사이트 이름')}" style="width: min(100%, 22rem)">
+          <button type="button" class="ud-set-btn" data-site-save>${t('저장')}</button>
+        </div>
+      </div>`;
+    }
     const limit = server.limits.upload_max_mb;
     const gb = s.upload_max_mb >= 1024 && s.upload_max_mb % 1024 === 0;
     return `
@@ -606,6 +617,17 @@
   }
 
   let saveSeq = 0;
+  // A new site name shows at once on this page (other open pages get it when they load again)
+  function applySiteName() {
+    const name = server?.settings?.site_name;
+    const meta = document.querySelector('meta[name="application-name"]');
+    if (!name || !meta || meta.content === name) return;
+    const old = meta.content;
+    meta.content = name;
+    document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', name);
+    document.querySelectorAll('[data-site-name]').forEach((el) => { el.textContent = name; });
+    if (document.title.endsWith(old)) document.title = document.title.slice(0, -old.length) + name;
+  }
   async function saveServer(changes) {
     const seq = ++saveSeq;
     try {
@@ -722,6 +744,13 @@
         return;
       }
       if (value !== server.settings.upload_max_mb) saveServer({ upload_max_mb: value });
+      return;
+    }
+    const textField = event.target.closest('[data-server-text]');
+    if (textField) {
+      // Enter · leaving the field · the Save button (which takes the focus away) all end up here
+      const value = textField.value.trim().replace(/\s+/g, ' ');
+      if (value !== server.settings[textField.dataset.serverText]) saveServer({ [textField.dataset.serverText]: value }).then(applySiteName);
       return;
     }
     const field = event.target.closest('[data-server]');

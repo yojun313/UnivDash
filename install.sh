@@ -16,6 +16,7 @@
 # Options (environment variables):
 #   UNIVDASH_DIR=/some/path     install somewhere else
 #   UNIVDASH_YES=1              ask nothing: user "admin", generated password, first free port from 8000
+#   UNIVDASH_SITE_NAME="..."    name shown as the site's title instead of "UnivDash" (also asked during setup)
 #   UNIVDASH_NO_START=1         install and configure only, do not start
 #   UNIVDASH_PM2=1              register with PM2 without asking (UNIVDASH_PM2=0: never ask, never register)
 set -eu

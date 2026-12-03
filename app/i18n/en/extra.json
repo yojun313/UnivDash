@@ -12,5 +12,16 @@
  "업로드 {done}개 완료": "{done} uploaded",
  "취소됨": "Cancelled",
  "업로드 취소": "Cancel upload",
- "업로드 대기 중": "Waiting"
+ "업로드 대기 중": "Waiting",
+ "직접 입력": "Type your own answer",
+ "이전 질문": "Previous question",
+ "다음 질문": "Next question",
+ "제출": "Submit",
+ "사이트": "Site",
+ "사이트 이름": "Site name",
+ "UnivDash 대신 보일 이름입니다. 왼쪽 위 제목 · 브라우저 탭 · 로그인 화면 · 홈 화면 앱 · 알림에 쓰입니다. 비워 두면 기본 이름으로 돌아갑니다.": "The name shown instead of UnivDash: in the header, the browser tab, the login page, the home-screen app and notifications. Leave it empty to go back to the default name.",
+ "답을 입력하고 Enter": "Type your answer and press Enter",
+ "답 입력": "Your answer",
+ "키 직접 누르기": "Press keys directly",
+ "선택 위치를 찾지 못했습니다. 터미널 탭에서 입력해 주십시오.": "Could not find the selection. Please type it in the Terminal tab."
 }

@@ -30,6 +30,8 @@ class SettingsUpdate(BaseModel):
     zip_max_gb: int | None = Field(
         default=None, ge=1, le=settings_service.ZIP_MAX_GB_LIMIT
     )
+    # empty: back to the default name
+    site_name: str | None = Field(default=None, max_length=200)
 
 
 def _payload(value: settings_service.ServerSettings) -> dict:
@@ -41,7 +43,10 @@ def _payload(value: settings_service.ServerSettings) -> dict:
         "disk_free": free,
         "settings": value.model_dump(),
         "defaults": settings_service.defaults().model_dump(),
-        "limits": {"upload_max_mb": settings_service.UPLOAD_MAX_MB_LIMIT},
+        "limits": {
+            "upload_max_mb": settings_service.UPLOAD_MAX_MB_LIMIT,
+            "site_name": settings_service.SITE_NAME_MAX,
+        },
     }
 
 

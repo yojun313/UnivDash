@@ -4137,54 +4137,185 @@
     // ── Agent status card: reads the status line / choice question from the terminal screen and shows it at the bottom of the chat ──
     const STATUS_LINE = /^\s*[✻✽✶✢✳✺✹✷·*•◦●⠀-⣿]\s+(\S.*)$/;
     // Option lines: "❯ 1. Yes", "› 2. GPT-6-Sol (current)  description", "↓ 10. Opus 4.6   description" (long lists get ↑↓)
-    const OPTION_LINE = /^\s*(?:[❯›>↑↓]\s*)*(\d{1,2})\.\s+(.+?)\s*$/;
-    const CURSOR_LINE = /^\s*(?:[↑↓]\s*)?[❯›>]/;
+    const OPTION_LINE = /^\s*(?:[❯›>▶▸➜↑↓]\s*)*(\d{1,2})[.)]\s+(.+?)\s*$/;
+    const CURSOR_LINE = /^\s*(?:[↑↓]\s*)?[❯›>▶▸➜]/;
     const PICKER_FOOTER = /enter to set as default|enter select|enter default|esc back|s to use this session only|\bs session\b/i;
+    // Question dialogs (Claude Code AskUserQuestion · Codex request_user_input): a tab per question, options with a
+    // description underneath, a free-text option, and a hint line such as "Enter to select · Tab/Arrow keys to navigate"
+    const RULE_ONLY = /^\s*[─━═]{6,}\s*$/;
+    const ASK_FOOTER = /enter to select|to submit answer|to add notes|to submit all|to toggle|space to select|to navigate questions/i;
+    const ASK_TAB_LINE = /^\s*(?:←\s+)?[☐☒☑□■✔✓]\s+\S/;
+    const ASK_TAB = /([☐☒☑□■✔✓])\s+([^☐☒☑□■✔✓←→]+)/g;
+    const ASK_INPUT = /^(?:type something|other|something else)\b/i;
+    // A list without numbers: "❯ Yes" / "  No" (the cursor line and the lines that start in the same column)
+    const BULLET_CURSOR = /^(\s*)([❯›>▶▸➜])(\s+)(\S.*?)\s*$/;
+    // "[ ] Label" · "[✔] Label" · "(•) Label" · "☑ Label": a box in front of the label
+    const OPTION_BOX = /^(?:\[([ xX✔✓*•])\]|\(([ xX✔✓*•●])\)|([☐□◻○◯☑☒■◼●◉]))\s+/;
+    // An option as written on screen → its label, description and box. A preview drawn to its right is cut off.
+    function optionParts(text) {
+      let [label, desc = ''] = text.replace(/\s*[│┃┌┐└┘╭╮╰╯├┤].*$/, '').replace(/\|\s*$/, '').trim().split(/\s{2,}/, 2);
+      const box = label.match(OPTION_BOX);
+      if (box) label = label.slice(box[0].length);
+      const tick = box ? (box[1] ?? box[2] ?? (/[☑☒■◼●◉]/.test(box[3]) ? 'x' : ' ')) : '';
+      const current = !box && /✔|✓|\(current\)/i.test(label);
+      return { label: label.replace(/\s*(✔|✓|\(current\))\s*/gi, ' ').trim(), desc: desc.trim(), current, ...(box ? { checked: tick !== ' ' } : {}) };
+    }
+    // The text above a list, up to the rule that opens the dialog; a line of question tabs is read apart
+    function questionAbove(lines, rawLines, first, { picker = false, ask = false } = {}) {
+      const question = [];
+      let tabs = [];
+      for (let i = first - 1; i >= 0 && question.length < (ask ? 40 : 12); i--) {
+        const line = lines[i].replace(/^[\s│╭╮╰╯▏▎┃]+|[\s│╭╮╰╯▏▎┃]+$/g, '');
+        if (/^[─━═╌▔▁-]{6,}/.test(line)) break;
+        if (!tabs.length && ASK_TAB_LINE.test(lines[i]) && (ask || /←.*→/.test(lines[i]))) { tabs = askTabs(lines[i], rawLines[i] || lines[i]); continue; }
+        // Only the title area right above the list is shown. Earlier conversation and model-change notices beyond an empty line are excluded.
+        if (picker && !line && question.length) break;
+        if (line) question.unshift(line);
+        else if (question.length && question[0] !== '') question.unshift('');
+        if (picker && /^(?:select|choose)\b/i.test(line)) break;
+      }
+      while (question.length && !question[0]) question.shift();
+      return { question, tabs };
+    }
+    // A question dialog wraps its text to the terminal width: put each paragraph back on one line
+    const unwrap = (rows) => rows.join('\n').split(/\n{2,}/).map((part) => part.replace(/\n/g, ' ')).join('\n\n');
+    function bulletStatus(lines, rawLines) {
+      let at = -1;
+      for (let i = lines.length - 1; i >= Math.max(0, lines.length - 30); i--) if (BULLET_CURSOR.test(lines[i])) { at = i; break; }
+      if (at < 0) return null;
+      const m = lines[at].match(BULLET_CURSOR);
+      const col = m[1].length + m[2].length + m[3].length;
+      const indent = (i) => lines[i].match(/^\s*/)[0].length;
+      const isItem = (i) => !!lines[i].trim() && indent(i) === col && !RULE_ONLY.test(lines[i]);
+      const isMore = (i) => !!lines[i].trim() && indent(i) > col;
+      let first = at;
+      for (let i = at - 1; i >= 0 && (isItem(i) || isMore(i)); i--) if (isItem(i)) first = i;
+      let last = at;
+      for (let i = at + 1; i < lines.length && (isItem(i) || isMore(i)); i++) last = i;
+      const options = [];
+      for (let i = first; i <= last; i++) {
+        if (i === at || isItem(i)) options.push({ key: String(options.length + 1), ...optionParts(i === at ? m[4] : lines[i].trim()), cursor: i === at });
+        else if (options.length) { const owner = options[options.length - 1]; const more = lines[i].trim(); owner.desc = owner.desc ? `${owner.desc} ${more}` : more; }
+      }
+      if (options.length < 2) return null;
+      const { question, tabs } = questionAbove(lines, rawLines, first, { ask: true });
+      return { kind: 'waiting', question: unwrap(question), options, ask: true, bullets: true, tabs, nav: tabs.length > 1 };
+    }
+    // No list at all (a question to answer in words · "press enter to continue" · a layout not known here):
+    // the dialog as it is on screen, with a text field and the keys
+    function freeformStatus(lines) {
+      let start = Math.max(0, lines.length - 16);
+      for (let i = lines.length - 2; i >= Math.max(0, lines.length - 30); i--) if (RULE_ONLY.test(lines[i]) && lines.slice(i + 1).some((line) => line.trim() && !RULE_ONLY.test(line))) { start = i + 1; break; }
+      const rows = lines.slice(start).filter((line) => !RULE_ONLY.test(line)).map((line) => line.replace(/\s+$/, ''));
+      while (rows.length && !rows[0].trim()) rows.shift();
+      const margin = Math.min(...rows.filter((line) => line.trim()).map((line) => line.match(/^\s*/)[0].length));
+      const text = rows.map((line) => line.slice(Number.isFinite(margin) ? margin : 0)).join('\n');
+      return { kind: 'waiting', question: text ? '' : t('응답이 필요합니다. 터미널 탭에서 확인하십시오.'), screenText: text, options: [], freeform: true, yesNo: /\(y\/n\)|\[y\/n\]/i.test(text) };
+    }
+    // For each character of the line without escapes: is it drawn highlighted (a background colour · reverse video)?
+    function highlightFlags(raw) {
+      const flags = [];
+      const clean = raw.replace(OTHER_ESCAPES, '');
+      const re = /\x1b\[([0-9;:]*)m/g;
+      let bg = false;
+      let inverse = false;
+      let at = 0;
+      const push = (text) => { for (let i = 0; i < text.length; i++) flags.push(bg || inverse); };
+      for (let m = re.exec(clean); m; m = re.exec(clean)) {
+        push(clean.slice(at, m.index));
+        at = re.lastIndex;
+        const codes = m[1].split(/[;:]/).map((code) => Number(code) || 0);
+        for (let k = 0; k < codes.length; k++) {
+          const code = codes[k];
+          if (code === 0) { bg = false; inverse = false; }
+          else if (code === 7) inverse = true;
+          else if (code === 27) inverse = false;
+          else if (code === 49) bg = false;
+          else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) bg = true;
+          else if (code === 38 || code === 48) {
+            if (code === 48) bg = true;
+            k += codes[k + 1] === 5 ? 2 : codes[k + 1] === 2 ? 4 : 0;
+          }
+        }
+      }
+      push(clean.slice(at));
+      return flags;
+    }
+    // "←  ☐ Source  ☒ Size  ✔ Submit  →" → the question tabs (the highlighted one is the question on screen)
+    function askTabs(plain, raw) {
+      const flags = highlightFlags(raw);
+      const tabs = [];
+      ASK_TAB.lastIndex = 0;
+      for (let m = ASK_TAB.exec(plain); m; m = ASK_TAB.exec(plain)) {
+        const label = m[2].trim();
+        if (!label) continue;
+        tabs.push({ label, done: '☒☑■'.includes(m[1]), submit: /[✔✓]/.test(m[1]) && /^submit$/i.test(label), active: !!flags[m.index + m[0].length - m[2].length] });
+      }
+      if (tabs.filter((tab) => tab.active).length !== 1) tabs.forEach((tab) => { tab.active = false; });
+      return tabs;
+    }
     function chatStatusFrom(screen, w) {
-      const lines = screen.content.split('\n').slice(-Math.max(1, screen.height)).map((line) => plainText(line));
+      const rawLines = screen.content.split('\n').slice(-Math.max(1, screen.height));
+      const lines = rawLines.map((line) => plainText(line));
       while (lines.length && !lines[lines.length - 1].trim()) lines.pop();  // drop the empty lines at the bottom of the screen
       if (w.status === 'waiting') {
         // The lowest block of options (in a long list scrolled up, 1. may not be visible)
         let last = -1;
         for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) if (OPTION_LINE.test(lines[i])) { last = i; break; }
-        if (last < 0) return { kind: 'waiting', question: t('응답이 필요합니다. 터미널 탭에서 확인하십시오.'), options: [] };
+        if (last < 0) return bulletStatus(lines, rawLines) || freeformStatus(lines);
+        const numberAt = (i) => Number(lines[i].match(OPTION_LINE)[1]);
         let first = last;
         for (let i = last - 1; i >= 0; i--) {
           if (OPTION_LINE.test(lines[i])) first = i;
+          else if (RULE_ONLY.test(lines[i])) {
+            // One list split by a rule ("5. Type something." ─── "6. Chat about this"): only when the numbers carry on
+            let above = i - 1;
+            while (above > i - 5 && above >= 0 && !OPTION_LINE.test(lines[above]) && /^\s{3,}\S/.test(lines[above])) above--;
+            if (above < 0 || !OPTION_LINE.test(lines[above]) || numberAt(above) !== numberAt(first) - 1) break;
+          }
           else if (lines[i].trim() && !/^\s{3,}/.test(lines[i])) break;
           else if (!lines[i].trim() && !OPTION_LINE.test(lines[i - 1] || '')) break;
-        }
-        const options = [];
-        for (let i = first; i <= last; i++) {
-          const m = lines[i].match(OPTION_LINE);
-          if (!m) continue;
-          const [label, desc = ''] = m[2].replace(/[│|]\s*$/, '').trim().split(/\s{2,}/, 2);
-          const current = /✔|✓|\(current\)/i.test(label);
-          options.push({ key: m[1], label: label.replace(/\s*(✔|✓|\(current\))\s*/gi, ' ').trim(), desc: desc.trim(), current, cursor: CURSOR_LINE.test(lines[i]) });
         }
         // Below the options: the reasoning-effort line ("◐ Medium effort (default) ←/→ to adjust") · the hint ("Enter to set as default · s to use this session only")
         let effort = '';
         let effortAdjust = false;
         let footer = '';
+        let askFooter = '';
         for (let i = last + 1; i < lines.length; i++) {
           const text = lines[i].trim();
           if (/\beffort\b/i.test(text) && !effort) { effortAdjust = /←\/→/.test(text); effort = text.replace(/←\/→.*$/, '').replace(/^[^\w(]+/, '').trim(); }
           else if (PICKER_FOOTER.test(text)) footer = text;
+          else if (ASK_FOOTER.test(text)) askFooter = text;
+        }
+        const agent = agentOf(w);
+        const options = [];
+        const where = [];
+        for (let i = first; i <= last; i++) {
+          const m = lines[i].match(OPTION_LINE);
+          if (!m) {
+            // A line under an option without a number: its description (or the rest of a wrapped line)
+            const more = lines[i].replace(/\s*[│┃┌┐└┘╭╮╰╯├┤].*$/, '').trim();
+            const owner = options[options.length - 1];
+            if (more && owner && !RULE_ONLY.test(lines[i])) owner.desc = owner.desc ? `${owner.desc} ${more}` : more;
+            continue;
+          }
+          options.push({ key: m[1], ...optionParts(m[2]), cursor: CURSOR_LINE.test(lines[i]) });
+          where.push([i, lines[i].indexOf(m[2])]);
+        }
+        // No cursor mark: the option drawn highlighted (a background colour · reverse video) is the one the cursor is on
+        if (!options.some((o) => o.cursor)) {
+          const lit = where.map(([i, col]) => !!highlightFlags(rawLines[i] || '')[col]);
+          if (lit.filter(Boolean).length === 1) options[lit.indexOf(true)].cursor = true;
         }
         // List-style pickers such as model selection: a tap only moves the cursor, and the buttons below (Enter / s) confirm
         const picker = !!footer && options.some((o) => o.cursor);
-        const question = [];
-        for (let i = first - 1; i >= 0 && question.length < 12; i--) {
-          const line = lines[i].replace(/^[\s│╭╮╰╯]+|[\s│╭╮╰╯]+$/g, '');
-          if (/^[─━═╌▔▁-]{6,}/.test(line)) break;
-          // Only the title area right above the list is shown. Earlier conversation and model-change notices beyond an empty line are excluded.
-          if (picker && !line && question.length) break;
-          if (line) question.unshift(line);
-          else if (question.length && question[0] !== '') question.unshift('');
-          if (picker && /^(?:select|choose)\b/i.test(line)) break;
-        }
-        while (question.length && !question[0]) question.shift();
-        return { kind: 'waiting', question: question.join('\n'), options, picker, effort, effortAdjust, sessionOnly: /s to use this session only|\bs session\b/i.test(footer), footer };
+        const { question, tabs } = questionAbove(lines, rawLines, first, { picker, ask: !!askFooter });
+        // A question dialog: a hint line of one · question tabs · options with a description or a box
+        const ask = !picker && (!!askFooter || tabs.length > 0 || options.some((o) => o.checked !== undefined || (o.desc && lines.length)));
+        // Claude Code takes the free-text answer on the option itself; elsewhere the option is picked like any other
+        if (ask && agent === 'claude') options.forEach((o) => { if (ASK_INPUT.test(o.label)) o.input = true; });
+        return { kind: 'waiting', question: ask ? unwrap(question) : question.join('\n'), options, picker, effort, effortAdjust, sessionOnly: /s to use this session only|\bs session\b/i.test(footer), footer,
+          ...(ask ? { ask, tabs, nav: tabs.length > 1 || /navigate questions/i.test(askFooter) } : {}) };
       }
       if (w.status === 'busy') {
         // Live output covers the scrollback too, not just the visible screen (long command output · answers: everything from this turn)
@@ -4236,7 +4367,7 @@
         const livePre = chatStatus.querySelector('.chat-live');
         if (livePre) livePre.scrollTop = livePre.scrollHeight;
       } else {
-        chatStatus.innerHTML = waitingCardHtml(status);
+        redrawStatusCard(chatStatus, waitingCardHtml(status));
       }
       if (stick) pinBottom();
     }
@@ -4255,12 +4386,43 @@
       if (!target) return null;
       const step = Number(target.key) - Number(from.key);
       const arrows = Array(Math.abs(step)).fill(step > 0 ? 'Down' : 'Up');
-      return move ? arrows : [...arrows, 'Enter'];
+      // A box (multiple choice) is ticked with Enter in Claude Code and with Space elsewhere
+      return move ? arrows : [...arrows, target.checked !== undefined && agent !== 'claude' ? 'Space' : 'Enter'];
     }
     // "Needs answer" card (shared by the main and split views)
     function waitingCardHtml(status) {
       const head = `<div class="chat-status-head"><i class="fas fa-hand"></i> ${t('응답이 필요합니다')}</div>
         ${status.question ? `<div class="chat-status-question">${escapeHtml(status.question)}</div>` : ''}`;
+      const keyRow = `<div class="chat-status-options chat-ask-keys">${[['Up', '↑'], ['Down', '↓'], ['Left', '←'], ['Right', '→'], ['Space', 'Space'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Esc']]
+        .map(([key, label]) => `<button type="button" class="muted" data-status-keys="${key}">${label}</button>`).join('')}</div>`;
+      if (status.freeform) {
+        return `<div class="chat-status-head"><i class="fas fa-hand"></i> ${t('응답이 필요합니다')}</div>
+          ${status.question ? `<div class="chat-status-question">${escapeHtml(status.question)}</div>` : ''}
+          ${status.screenText ? `<pre class="chat-live chat-ask-screen">${escapeHtml(status.screenText)}</pre>` : ''}
+          <form class="chat-ask-input" data-status-input=""><input type="text" name="text" maxlength="2000" autocomplete="off" enterkeyhint="send" placeholder="${t('답을 입력하고 Enter')}" aria-label="${t('답 입력')}">
+            <button type="submit" aria-label="${t('보내기')}"><i class="fas fa-paper-plane"></i></button></form>
+          ${status.yesNo ? `<div class="chat-status-options chat-ask-keys"><button type="button" data-status-text="y">y</button><button type="button" data-status-text="n">n</button></div>` : ''}
+          ${keyRow}`;
+      }
+      if (status.ask) {
+        const tabs = status.tabs || [];
+        const active = tabs.findIndex((tab) => tab.active);
+        const tabsHtml = tabs.length ? `<div class="chat-ask-tabs">${tabs.map((tab, i) => `<button type="button" class="${tab.active ? 'on' : ''}${tab.done ? ' done' : ''}" ${tabs.length > 1 && active >= 0 && i !== active ? `data-status-tab="${i}"` : 'disabled'}>
+            <i class="${tab.submit ? 'fas fa-paper-plane' : tab.done ? 'fas fa-square-check' : 'far fa-square'}"></i>${escapeHtml(tab.submit ? t('제출') : tab.label)}</button>`).join('')}</div>` : '';
+        const mark = (o) => (o.checked === undefined ? (o.current ? '<i class="fas fa-check"></i>' : '') : `<i class="${o.checked ? 'fas fa-square-check' : 'far fa-square'}"></i>`);
+        return `<div class="chat-status-head"><i class="fas fa-hand"></i> ${t('응답이 필요합니다')}</div>${tabsHtml}
+          ${status.question ? `<div class="chat-status-question">${escapeHtml(status.question)}</div>` : ''}
+          <div class="chat-picker chat-ask">${status.options.map((o) => (o.input
+            ? `<form class="chat-ask-input${o.cursor ? ' on' : ''}" data-status-input="${escapeHtml(o.key)}"><b>${escapeHtml(o.key)}</b>
+                <input type="text" name="text" maxlength="2000" autocomplete="off" enterkeyhint="send" placeholder="${t('직접 입력')}" aria-label="${t('직접 입력')}">
+                <button type="submit" aria-label="${t('보내기')}"><i class="fas fa-paper-plane"></i></button></form>`
+            : `<button type="button" class="${o.cursor ? 'on' : ''}" data-status-text="${escapeHtml(o.key)}">
+                <b>${status.bullets ? '' : escapeHtml(o.key)}</b><span class="cp-main"><span class="cp-label">${escapeHtml(o.label)}</span>${o.desc ? `<span class="cp-desc">${escapeHtml(o.desc)}</span>` : ''}</span>${mark(o)}</button>`)).join('')}</div>
+          <div class="chat-status-options chat-picker-actions"><button type="button" data-status-keys="Escape" class="muted">${t('취소')}</button>
+            ${status.nav ? `<button type="button" data-status-keys="Left" class="muted"><i class="fas fa-chevron-left"></i> ${t('이전 질문')}</button>
+              <button type="button" data-status-keys="Right" class="muted">${t('다음 질문')} <i class="fas fa-chevron-right"></i></button>` : ''}</div>
+          <details class="chat-ask-more"><summary>${t('키 직접 누르기')}</summary>${keyRow}</details>`;
+      }
       if (!status.picker) {
         return `${head}<div class="chat-status-options">${status.options.map((o) => `<button type="button" data-status-text="${escapeHtml(o.key)}"><b>${escapeHtml(o.key)}</b> ${escapeHtml(o.label)}</button>`).join('')}
           <button type="button" data-status-keys="Escape" class="muted">Esc</button></div>`;
@@ -4276,6 +4438,12 @@
     }
     // Card button → the message to send
     function statusMessage(button, status, agent, pane) {
+      if (button.dataset.statusTab) {
+        // Another question's tab: that many steps left or right from the one on screen
+        const from = (status?.tabs || []).findIndex((tab) => tab.active);
+        const step = Number(button.dataset.statusTab) - from;
+        return from >= 0 && step ? { t: 'keys', pane, keys: Array(Math.abs(step)).fill(step > 0 ? 'Right' : 'Left') } : null;
+      }
       if (button.dataset.statusMove) {
         const keys = optionKeys(status, button.dataset.statusMove, agent, true);
         return keys?.length ? { t: 'keys', pane, keys } : null;
@@ -4286,8 +4454,47 @@
       }
       return { t: 'keys', pane, keys: [button.dataset.statusKeys] };
     }
+    // Free-text answer ("Type something"): move the cursor onto that option, type the text, then Enter
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    async function sendStatusInput(form, status, pane, sendMessage) {
+      const text = form.elements.text.value.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+      if (!text) return false;
+      const move = form.dataset.statusInput ? optionKeys(status, form.dataset.statusInput, null, true) : [];
+      if (!move) throw new Error(t('선택 위치를 찾지 못했습니다. 터미널 탭에서 입력해 주십시오.'));
+      if (move.length) { await sendMessage({ t: 'keys', pane, keys: move }); await pause(150); }
+      await sendMessage({ t: 'text', pane, text });
+      await pause(150);
+      await sendMessage({ t: 'keys', pane, keys: ['Enter'] });
+      return true;
+    }
+    // The card is drawn again whenever the screen changes: keep what is being typed (and the focus) across that
+    function redrawStatusCard(box, html) {
+      const typing = box.querySelector('[data-status-input] input');
+      const kept = typing ? { key: typing.closest('form').dataset.statusInput, value: typing.value, focus: document.activeElement === typing } : null;
+      const opened = !!box.querySelector('details.chat-ask-more[open]');
+      box.innerHTML = html;
+      if (opened) box.querySelector('details.chat-ask-more')?.setAttribute('open', '');
+      if (!kept) return;
+      const again = [...box.querySelectorAll('[data-status-input]')].find((form) => form.dataset.statusInput === kept.key)?.elements.text;
+      if (!again) return;
+      again.value = kept.value;
+      if (kept.focus) again.focus({ preventScroll: true });
+    }
+    chatStatus.addEventListener('submit', async (event) => {
+      const form = event.target.closest('[data-status-input]');
+      if (!form) return;
+      event.preventDefault();
+      if (!state.paneId || form.dataset.busy) return;
+      form.dataset.busy = '1';
+      try {
+        const w = currentWindow();
+        const sent = await sendStatusInput(form, lastScreen ? chatStatusFrom(lastScreen, w) : null, state.paneId, (message) => socket.send(message, { ack: true }));
+        if (sent) form.elements.text.value = '';
+      } catch (error) { toast(error.message, 'error'); }
+      delete form.dataset.busy;
+    });
     chatStatus.addEventListener('click', async (event) => {
-      const button = event.target.closest('[data-status-text], [data-status-keys], [data-status-move]');
+      const button = event.target.closest('[data-status-text], [data-status-keys], [data-status-move], [data-status-tab]');
       if (!button || !state.paneId) return;
       vibrate(8);
       try {
@@ -4504,7 +4711,7 @@
       logItem(item, agent) { const saved = log.agent; log.agent = agent; const html = logItemHtml(item); log.agent = saved; return html; },
       markFinalAnswers,
       chatStatus: (screen, w) => chatStatusFrom(screen, w),
-      prettyModel, usageMarkup, sendSlash, pickGeminiModel, optionKeys, waitingCardHtml, statusMessage, watchModelChange, restartAgent,
+      prettyModel, usageMarkup, sendSlash, pickGeminiModel, optionKeys, waitingCardHtml, statusMessage, sendStatusInput, redrawStatusCard, watchModelChange, restartAgent,
       chatLiveOpen, toggleChatLive,
       refreshLimits: () => refreshLimits(),
     };
@@ -5408,7 +5615,7 @@
       const all = currentTabs();
       if (all.length) soloSeen = true;
       const name = all.find((t) => t.id === active) || all[0];
-      if (name) document.title = `${name.type === 'term' ? displayName(name.w) : name.type === 'pty' ? ptyName(name.p) : name.tab.name} — UnivDash`;
+      if (name) document.title = `${name.type === 'term' ? displayName(name.w) : name.type === 'pty' ? ptyName(name.p) : name.tab.name} — ${document.querySelector('meta[name="application-name"]')?.content || 'UnivDash'}`;
       // Closing the last tab closes the window too
       if (soloSeen && !workspace.termTabs.list().length && !ptys.size && !(viewer?.tabs || []).length) window.close();
     }
@@ -5950,11 +6157,12 @@
         if (!status) { statusEl.className = 'chat-status tp-status hidden'; statusEl.innerHTML = ''; return; }
         statusEl.className = `chat-status tp-status ${status.kind}`;
         const showLive = status.kind === 'busy' && status.live && R.chatLiveOpen(w.agent);
-        statusEl.innerHTML = status.kind === 'busy'
+        const cardHtml = status.kind === 'busy'
           ? `<div class="chat-status-row"><i class="fas fa-circle-notch fa-spin"></i><span class="chat-status-text">${escapeHtml(status.text)}</span>
               ${status.live ? `<button type="button" class="chat-live-toggle" data-live-toggle title="${showLive ? t('실시간 출력 접기') : t('실시간 출력 펼치기')}"><i class="fas fa-chevron-${showLive ? 'down' : 'up'}"></i></button>` : ''}
               <button type="button" data-status-keys="Escape">${t('중단')}</button></div>${showLive ? `<pre class="chat-live">${escapeHtml(status.live)}</pre>` : ''}`
           : R.waitingCardHtml(status);
+        R.redrawStatusCard(statusEl, cardHtml);
         const livePre = statusEl.querySelector('.chat-live');
         if (livePre) livePre.scrollTop = livePre.scrollHeight;   // go to the bottom when new text arrives
         if (logStick) logEl.scrollTop = logEl.scrollHeight;
@@ -5965,10 +6173,22 @@
           renderStatus();
           return;
         }
-        const button = event.target.closest('[data-status-text], [data-status-keys], [data-status-move]');
+        const button = event.target.closest('[data-status-text], [data-status-keys], [data-status-move], [data-status-tab]');
         if (!button || !pane) return;
         const message = R.statusMessage(button, lastScreen ? R.chatStatus(lastScreen, w) : null, w?.agent, pane);
         if (message) send(message);
+      });
+      statusEl.addEventListener('submit', async (event) => {
+        const form = event.target.closest('[data-status-input]');
+        if (!form) return;
+        event.preventDefault();
+        if (!pane || form.dataset.busy) return;
+        form.dataset.busy = '1';
+        try {
+          const sent = await R.sendStatusInput(form, lastScreen ? R.chatStatus(lastScreen, w) : null, pane, async (message) => send(message));
+          if (sent) form.elements.text.value = '';
+        } catch (error) { toast(error.message, 'error'); }
+        delete form.dataset.busy;
       });
       // Header · mode · usage · model
       function applyMode() {

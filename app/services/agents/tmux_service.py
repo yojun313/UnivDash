@@ -112,7 +112,9 @@ _LIMIT_REACHED_TEXT = re.compile(
 _WAITING_TEXT = re.compile(
     # In a Codex selection dialog (/model, etc.) the cursor is on the current item, which may not be 1., and the
     # hint reads "Press ⏎ to confirm or esc …"
-    r"^\s*[❯›]\s*1\.\s|press enter to continue|enter to confirm|to confirm or|esc to dismiss|esc to go back|enter select|enter default|esc back|enter to set as default|use this session only|enter continue|\(y/n\)|\[y/n\]",
+    r"^\s*[❯›]\s*1\.\s|press enter to continue|enter to confirm|to confirm or|esc to dismiss|esc to go back|enter select|enter default|esc back|enter to set as default|use this session only|enter continue|\(y/n\)|\[y/n\]"
+    # question dialogs: Claude Code "Enter to select · Tab/Arrow keys to navigate", Codex "enter to submit answer"
+    r"|enter to select|to submit answer|to submit all|to add notes",
     re.IGNORECASE | re.MULTILINE,
 )
 # Antigravity CLI: selection · permission · folder trust dialogs show "> 1. Yes, run command" and the

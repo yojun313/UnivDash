@@ -501,13 +501,25 @@
       let first = last;
       for (let i = last - 1; i >= 0; i--) {
         if (OPTION_LINE.test(lines[i])) first = i;
+        else if (/^\s*[─━═]{6,}\s*$/.test(lines[i])) {
+          // One list split by a rule ("5. Type something." ─── "6. Chat about this"): only when the numbers carry on
+          let above = i - 1;
+          while (above > i - 5 && above >= 0 && !OPTION_LINE.test(lines[above]) && /^\s{3,}\S/.test(lines[above])) above--;
+          if (above < 0 || !OPTION_LINE.test(lines[above]) || Number(lines[above].match(OPTION_LINE)[1]) !== Number(lines[first].match(OPTION_LINE)[1]) - 1) break;
+        }
         else if (lines[i].trim() && !/^\s{3,}/.test(lines[i])) break;
         else if (!lines[i].trim() && !OPTION_LINE.test(lines[i - 1] || '')) break;
       }
       const options = [];
       for (let i = first; i <= last; i++) {
         const m = lines[i].match(OPTION_LINE);
-        if (!m) continue;
+        if (!m) {
+          // A line under an option without a number: its description
+          const more = lines[i].trim();
+          const owner = options[options.length - 1];
+          if (more && owner && !/^[─━═]{6,}$/.test(more)) owner.desc = owner.desc ? `${owner.desc} ${more}` : more;
+          continue;
+        }
         const [label, desc = ''] = m[2].replace(/[│|]\s*$/, '').trim().split(/\s{2,}/, 2);
         options.push({ key: m[1], label: label.replace(/\s*(✔|✓|\(current\))\s*/gi, ' ').trim(), desc: desc.trim(), current: /✔|✓|\(current\)/i.test(label), cursor: CURSOR_LINE.test(lines[i]) });
       }

@@ -37,6 +37,7 @@ from webauthn.helpers.structs import (
 
 from app.i18n import _
 from app.paths import data_dir
+from app.services.core import settings_service
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +168,7 @@ def register_options(session: dict, rp_id: str, username: str) -> dict:
         )
     options = generate_registration_options(
         rp_id=rp_id,
-        rp_name="UnivDash",
+        rp_name=settings_service.site_name(),
         user_name=username,
         user_id=f"univdash:{username}".encode(),
         user_display_name=username,

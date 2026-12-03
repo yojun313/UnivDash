@@ -157,6 +157,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--user", default=None)
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument(
+        "--name",
+        default=None,
+        help='name shown as the site\'s title instead of "UnivDash"',
+    )
+    parser.add_argument(
         "--lan",
         action="store_true",
         help="listen on every interface (phone on the same network)",
@@ -174,12 +179,19 @@ def main(argv: list[str] | None = None) -> int:
     stream = None if args.yes else _tty()
     default_user = args.user or "admin"
     default_port = free_port(args.port or 8000)
+    default_site = args.name or os.environ.get("UNIVDASH_SITE_NAME") or "UnivDash"
     print("\n  UnivDash setup\n  ──────────────")
     if stream is None:
         user, port, lan = default_user, default_port, args.lan
         password, generated = generate_password(), True
+        site = default_site
     else:
         print("  Press Enter to accept the value in [brackets].\n")
+        site = ask(
+            stream,
+            "Site name (shown in the header and the browser tab; change it later in Settings)",
+            default_site,
+        )
         user = ask(stream, "Login name", default_user)
         password, generated = ask_password(stream)
         while True:
@@ -197,6 +209,12 @@ def main(argv: list[str] | None = None) -> int:
     if not re.fullmatch(r"[A-Za-z0-9._@-]{1,64}", user):
         raise SystemExit("Login name: use letters, digits and . _ @ - only.")
 
+    site = " ".join(site.split())
+    if len(site) > 40 or re.search(r"[\"'\\$#`\x00-\x1f]", site):
+        raise SystemExit(
+            "Site name: at most 40 characters, without quotes, \\, $, # or `."
+        )
+
     if ENV_FILE.exists():
         shutil.copy2(ENV_FILE, ENV_FILE.with_name(".env.bak"))
         os.chmod(ENV_FILE.with_name(".env.bak"), 0o600)
@@ -207,11 +225,18 @@ def main(argv: list[str] | None = None) -> int:
             "SECRET_KEY": secrets.token_urlsafe(48),
             "PORT": str(port),
             "HOST": "0.0.0.0" if lan else "127.0.0.1",
+            **(
+                {"UNIVDASH_SITE_NAME": f'"{site}"'}
+                if site and site != "UnivDash"
+                else {}
+            ),
         }
     )
 
     address = lan_address() if lan else None
     print("\n  Done. Settings were saved to .env (readable only by you).\n")
+    if site and site != "UnivDash":
+        print(f"    Site name  : {site}")
     print(f"    Login name : {user}")
     if generated:
         print(f"    Password   : {password}")

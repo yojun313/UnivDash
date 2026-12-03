@@ -1755,6 +1755,41 @@ html[data-ui-theme-mode="light"] .chat-status .chat-picker button { background: 
 html[data-ui-theme-mode="light"] .chat-status .chat-picker-effort button { background: rgba(100,116,139,.1); border-color: rgba(100,116,139,.25); }
 html[data-ui-theme-mode="light"] .chat-status .chat-picker button.on { background: rgba(37,99,235,.08); border-color: rgba(37,99,235,.35); }
 html[data-ui-theme-mode="light"] .chat-picker-effort, html[data-ui-theme-mode="light"] .chat-status .chat-picker-effort button { color: #1e293b; }
+/* Question dialog (AskUserQuestion · request_user_input): tabs per question, options with a description, free text */
+.chat-ask-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chat-status .chat-ask-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    color: #94a3b8; background: rgba(148,163,184,.1); border: 1px solid rgba(148,163,184,.22); }
+.chat-status .chat-ask-tabs button.done { color: #6ee7b7; }
+.chat-status .chat-ask-tabs button.on { color: #fff; background: rgba(59,130,246,.3); border-color: rgba(96,165,250,.6); }
+.chat-status .chat-ask-tabs button:disabled { cursor: default; }
+.chat-picker.chat-ask { max-height: 46vh; }
+.chat-status .chat-ask button { align-items: flex-start; }
+.chat-ask .cp-label, .chat-ask .cp-desc { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.chat-ask .cp-desc { margin-top: 2px; line-height: 1.45; opacity: .65; }
+.chat-status .chat-ask button > b { line-height: 1.5; }
+.chat-status .chat-ask button > i { margin-top: 3px; color: #60a5fa; font-size: 13px; }
+.chat-ask-input { display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 10px; border-radius: 10px; border: 1px solid transparent; background: rgba(148,163,184,.07); }
+.chat-ask-input.on { background: rgba(59,130,246,.16); border-color: rgba(96,165,250,.5); }
+.chat-ask-input > b { width: 18px; flex-shrink: 0; text-align: right; font-size: 11px; opacity: .5; color: #e2e8f0; font-variant-numeric: tabular-nums; }
+.chat-ask-input input { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; font-size: 16px; color: #e2e8f0; background: rgba(0,0,0,.25); border: 1px solid rgba(148,163,184,.25); outline: none; }
+.chat-ask-input input:focus { border-color: rgba(96,165,250,.7); }
+.chat-status .chat-ask-input button { width: 36px; height: 34px; padding: 0; justify-content: center; align-items: center; flex-shrink: 0; color: #fff; background: #3b82f6; border-color: #3b82f6; }
+.chat-status .chat-ask-input button > i { margin: 0; color: #fff; }
+.chat-ask-screen { margin: 0 0 8px; max-height: 34vh; white-space: pre; overflow: auto; }
+.chat-ask-keys { margin-top: 8px; }
+.chat-status .chat-ask-keys button { padding: 5px 10px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; font-weight: 700; }
+.chat-ask-more { margin-top: 8px; }
+.chat-ask-more summary { cursor: pointer; font-size: 11.5px; font-weight: 700; color: #94a3b8; }
+html[data-ui-theme-mode="light"] .chat-ask-more summary { color: #475569; }
+@media (min-width: 768px) { .chat-ask-input input { font-size: 13px; } }
+html[data-ui-theme-mode="light"] .chat-status .chat-ask-tabs button { color: #475569; background: rgba(100,116,139,.1); border-color: rgba(100,116,139,.25); }
+html[data-ui-theme-mode="light"] .chat-status .chat-ask-tabs button.done { color: #047857; }
+html[data-ui-theme-mode="light"] .chat-status .chat-ask-tabs button.on { color: #1d4ed8; background: rgba(37,99,235,.12); border-color: rgba(37,99,235,.45); }
+html[data-ui-theme-mode="light"] .chat-ask-input { background: rgba(15,23,42,.04); }
+html[data-ui-theme-mode="light"] .chat-status .chat-ask-input button { color: #fff; background: #2563eb; border-color: #2563eb; }
+html[data-ui-theme-mode="light"] .chat-ask-input.on { background: rgba(37,99,235,.08); border-color: rgba(37,99,235,.35); }
+html[data-ui-theme-mode="light"] .chat-ask-input > b, html[data-ui-theme-mode="light"] .chat-ask-input input { color: #1e293b; }
+html[data-ui-theme-mode="light"] .chat-ask-input input { background: #fff; border-color: rgba(100,116,139,.35); }
 
 /* Chat math (KaTeX): bubbles keep line breaks as they are (pre-wrap), so whitespace inside math is handled normally */
 .msg-body .katex { white-space: normal; font-size: 1.05em; }

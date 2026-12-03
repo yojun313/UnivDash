@@ -128,7 +128,7 @@
  "로그인 시도가 너무 많습니다. {seconds}초 후 다시 시도하십시오.": "Too many sign-in attempts. Try again in {seconds} seconds.",
  "푸시 서비스가 거절했습니다 (연결 실패).": "The push service rejected the request (connection failed).",
  "푸시 서비스가 거절했습니다 ({code}).": "The push service rejected the request ({code}).",
- "UnivDash 테스트 알림": "UnivDash test notification",
+ "{name} 테스트 알림": "{name} test notification",
  "에이전트 작업이 끝나면 이렇게 알려 드립니다.": "This is how you will be notified when an agent finishes its work.",
  "이 기기는 아직 구독되지 않았습니다.": "This device is not subscribed yet.",
  "잘못된 기기 ID 입니다.": "Invalid device ID.",

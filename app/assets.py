@@ -29,7 +29,10 @@ def asset_url(path: str) -> str:
 def install(templates) -> None:
     from app import i18n
 
+    from app.services.core import settings_service
+
     templates.env.globals["asset"] = asset_url
+    templates.env.globals["site_name"] = settings_service.site_name  # {{ site_name() }}
     i18n.install(templates)  # {{ t("…") }} · {{ ui_lang() }} · {{ i18n_src() }}
 
 

@@ -3,13 +3,13 @@
 <script src="{{ asset('theme-boot.js') }}"></script>
 <meta name="theme-color" content="#05070f">
 <!-- Home-screen app (PWA): Safari Share → "Add to Home Screen" launches it with an icon and full screen -->
-<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <!-- black-translucent has a bug in iOS home-screen apps where the bottom of the screen is cut off by the status bar height, so an opaque status bar is used -->
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="UnivDash">
-<meta name="application-name" content="UnivDash">
+<meta name="apple-mobile-web-app-title" content="{{ site_name() }}">
+<meta name="application-name" content="{{ site_name() }}">
 <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
 <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('icons/favicon-32.png') }}">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">

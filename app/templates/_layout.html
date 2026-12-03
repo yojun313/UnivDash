@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="robots" content="noindex, nofollow">
-    <title>{{ page_title }} - UnivDash</title>
+    <title>{{ page_title }} - {{ site_name() }}</title>
     {% include '_theme.html' %}
     <script src="{{ asset('common.js') }}"></script>
     <script src="{{ asset('keys.js') }}"></script>
@@ -23,7 +23,7 @@
         <div class="sb-top p-5 border-b border-white/10 relative safe-top">
             <div class="sb-brand flex items-center gap-3 mb-4">
                 <div class="sb-label">
-                    <h1 class="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-400 tracking-tight leading-none">UnivDash</h1>
+                    <h1 class="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-400 tracking-tight leading-none" data-site-name>{{ site_name() }}</h1>
                     <p class="text-[10px] font-bold uppercase tracking-[0.18em] text-white/40 mt-1">Dev Console</p>
                 </div>
             </div>

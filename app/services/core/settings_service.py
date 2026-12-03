@@ -10,7 +10,7 @@ import secrets
 import threading
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.paths import data_dir
 
@@ -21,6 +21,27 @@ UPLOAD_MAX_MB_LIMIT = 1024 * 1024
 # is capped (default 4GB). The free disk space is checked as well when the zip is made.
 ZIP_MAX_GB_DEFAULT = 4
 ZIP_MAX_GB_LIMIT = 1024
+
+
+# The name shown as the site's title: header · browser tab · login page · home-screen app · notifications
+SITE_NAME_DEFAULT = "UnivDash"
+SITE_NAME_MAX = 40
+
+
+def clean_site_name(value: object) -> str:
+    """One line without control characters. Empty → the default name. ValueError when too long."""
+    text = "".join(ch for ch in str(value or "") if ch.isprintable() or ch == " ")
+    text = " ".join(text.split())
+    if len(text) > SITE_NAME_MAX:
+        raise ValueError("site name too long")
+    return text or SITE_NAME_DEFAULT
+
+
+def _env_site_name() -> str:
+    try:
+        return clean_site_name(os.getenv("UNIVDASH_SITE_NAME", "")[: SITE_NAME_MAX * 4])
+    except ValueError:
+        return SITE_NAME_DEFAULT
 
 
 def _env_float(name: str, default: float) -> float:
@@ -44,6 +65,12 @@ class ServerSettings(BaseModel):
     zip_max_gb: int = Field(
         ge=1, le=ZIP_MAX_GB_LIMIT
     )  # maximum folder size (before compression) for a folder download · folder share
+    site_name: str = SITE_NAME_DEFAULT  # shown instead of "UnivDash" as the site's name
+
+    @field_validator("site_name", mode="before")
+    @classmethod
+    def _site_name(cls, value: object) -> str:
+        return clean_site_name(value)
 
 
 def defaults() -> ServerSettings:
@@ -60,6 +87,7 @@ def defaults() -> ServerSettings:
                 max(1, _env_float("UNIVDASH_ZIP_MAX_GB", ZIP_MAX_GB_DEFAULT)),
             )
         ),
+        site_name=_env_site_name(),
     )
 
 
@@ -109,6 +137,10 @@ def update(changes: dict) -> ServerSettings:
             json.dump(value.model_dump(), handle, ensure_ascii=False, indent=2)
         os.replace(tmp, path)
     return get()
+
+
+def site_name() -> str:
+    return get().site_name
 
 
 def upload_max_bytes() -> int:

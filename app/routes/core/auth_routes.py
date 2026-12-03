@@ -1,14 +1,16 @@
+import json
 import logging
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Path, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.assets import STATIC_DIR
 from app.assets import install as install_assets
 from app.i18n import N_, _
 from app.security import LoginRateLimiter, client_key
-from app.services.core import auth_service, passkeys
+from app.services.core import auth_service, passkeys, settings_service
 from app.services.core.auth_service import AuthService, config_problem, sessions
 
 router = APIRouter()
@@ -39,6 +41,26 @@ def _login_page(
 
 def _agent(request: Request) -> str:
     return (request.headers.get("user-agent") or "-")[:120]
+
+
+@router.get("/manifest.webmanifest", include_in_schema=False)
+async def web_manifest():
+    """The home-screen app description, with the site's own name. Public like the login page (browsers fetch it
+    without the login cookie); it holds nothing but the name, colours and icon addresses."""
+    try:
+        manifest = json.loads(
+            (STATIC_DIR / "manifest.webmanifest").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=404) from error
+    name = settings_service.site_name()
+    manifest["name"] = name
+    manifest["short_name"] = name
+    return Response(
+        json.dumps(manifest, ensure_ascii=False),
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @router.get("/login")
