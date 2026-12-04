@@ -423,6 +423,7 @@ def workspace_of(conversation_id: str, cache: dict | None = None) -> str | None:
 # ── Model list ──────────────────────────────────────────────────────────────
 MODELS_TTL = 1800.0
 _models: tuple[float, list[dict]] = (0.0, [])
+_models_fetched = 0.0
 _models_lock = threading.Lock()
 
 
@@ -455,25 +456,81 @@ def _load_models() -> list[dict]:
     return found
 
 
-def _refresh_models() -> None:
-    global _models
-    if not _models_lock.acquire(blocking=False):
+def _models_file() -> Path:
+    return data_dir() / "gemini_models.json"
+
+
+def _saved_models() -> tuple[float, list[dict]]:
+    """(when it was fetched · epoch seconds, list) kept on disk, so a restarted server shows the list at once."""
+    try:
+        data = json.loads(_models_file().read_text(encoding="utf-8"))
+        found = [
+            {"id": str(m["id"])[:80], "name": str(m.get("name") or m["id"])[:80]}
+            for m in data["models"]
+            if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]
+        ][:200]
+        return float(data["fetched"]), found
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0, []
+
+
+def _refresh_models(wait: bool = False) -> None:
+    global _models, _models_fetched
+    if not _models_lock.acquire(blocking=wait):
         return
     try:
         found = _load_models()
-        if found or not _models[1]:
+        if found:
             _models = (time.monotonic(), found)
+            _models_fetched = time.time()
+            try:
+                path = _models_file()
+                temporary = path.with_suffix(".tmp")
+                temporary.write_text(
+                    json.dumps({"fetched": _models_fetched, "models": found}),
+                    encoding="utf-8",
+                )
+                temporary.replace(path)
+            except OSError:
+                pass
         else:  # nothing received this time → keep the old list and retry shortly
             _models = (time.monotonic() - MODELS_TTL + 120, _models[1])
     finally:
         _models_lock.release()
 
 
-def models() -> list[dict]:
-    """[{"id", "name"}] — re-fetched in the background every 30 minutes; meanwhile the stored list is returned."""
+def models(refresh: bool = False) -> list[dict]:
+    """[{"id", "name"}] — asked from `agy models`, then kept for 30 minutes (and on disk across restarts).
+
+    A stale list is returned at once while a new one is fetched in the background. refresh=True asks again now
+    and waits for the answer."""
+    global _models, _models_fetched
+    if refresh:
+        _refresh_models(wait=True)
+        return _models[1]
     stamp, cached = _models
     if stamp and time.monotonic() - stamp < MODELS_TTL:
         return cached
+    if not stamp:
+        fetched, saved = _saved_models()
+        if saved:
+            # the list from before the restart: shown now, counted as fresh for what is left of its 30 minutes
+            age = max(0.0, time.time() - fetched)
+            _models = (time.monotonic() - min(age, MODELS_TTL), saved)
+            _models_fetched = fetched
+            if age < MODELS_TTL:
+                return saved
+            cached = saved
+        else:  # the very first time it waits (a few seconds)
+            _refresh_models(wait=True)
+            return _models[1]
+    threading.Thread(target=_refresh_models, daemon=True, name="gemini-models").start()
+    return cached
+
+
+def models_fetched() -> float:
+    """When the list returned by models() was fetched (epoch seconds · 0 when never)."""
+    return _models_fetched
     if not stamp:  # the very first time it waits (a few seconds)
         _refresh_models()
         return _models[1]

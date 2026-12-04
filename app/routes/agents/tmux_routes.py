@@ -198,13 +198,14 @@ async def api_agent_model(pane: str):
 
 
 @router.get("/api/agent/models", dependencies=api_auth)
-async def api_agent_models(agent: str):
+async def api_agent_models(agent: str, refresh: bool = False):
     """Model list for the model button. Gemini (Antigravity CLI) only: its picker has no numbers, so the user picks from a list."""
     if agent != "gemini":
         raise HTTPException(status_code=404, detail=_("모델 목록이 없습니다."))
     from app.services.accounts import gemini_service
 
-    return {"agent": agent, "models": await asyncio.to_thread(gemini_service.models)}
+    found = await asyncio.to_thread(gemini_service.models, refresh)
+    return {"agent": agent, "models": found, "fetched": gemini_service.models_fetched()}
 
 
 class AgentRestartRequest(BaseModel):

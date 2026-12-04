@@ -312,5 +312,7 @@
  "화면에 가려져 표시된 주소(***)는 저장할 수 없습니다. 전체 주소를 다시 입력해 주십시오.": "The address shown on screen has its sign-in part hidden (***) and cannot be saved. Please enter the full address again.",
  "지원하지 않는 주소 형식입니다. https://, ssh://, git:// 또는 user@host:path 형식으로 입력해 주십시오.": "This address format is not supported. Use https://, ssh://, git:// or user@host:path.",
  "원격 저장소 이름이 올바르지 않습니다.": "The remote name is not valid.",
- "원격 저장소 주소를 입력해 주십시오.": "Please enter the remote address."
+ "원격 저장소 주소를 입력해 주십시오.": "Please enter the remote address.",
+ "별칭": "Aliases",
+ "{provider} 기본 모델": "{provider} default model"
 }

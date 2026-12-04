@@ -1027,15 +1027,61 @@ def patch_app() -> None:
     claude_accounts.list_accounts = listing("claude")
     codex_accounts.list_accounts = listing("codex")
     gemini_accounts.list_accounts = listing("gemini")
-    gemini_service.models = lambda: [
+    gemini_service.models = lambda refresh=False: [
         {"id": f"gemini-3.8-flash-{e}", "name": f"Gemini 3.8 Flash ({e.title()})"}
         for e in ("high", "medium", "low")
     ]
-    llm_api_service.codex_models = lambda: [
-        "gpt-6.2-sol",
-        "gpt-6.2-luna",
-        "gpt-6-codex",
+    gemini_service.models_fetched = lambda: time.time() - 600
+    # Claude · Codex: the files their CLIs keep, written into the demo home, so the real reading code runs
+    catalog = HOME / ".claude" / "cache" / "model-catalog"
+    catalog.mkdir(parents=True, exist_ok=True)
+    claude_models = [
+        ("opus", "claude-opus-5-5", "Opus 5.5"),
+        ("fable", "claude-fable-5-2", "Fable 5.2"),
+        ("sonnet", "claude-sonnet-5-5", "Sonnet 5.5"),
+        ("haiku", "claude-haiku-5-5", "Haiku 5.5"),
     ]
+    (catalog / "00000000-0000-4000-8000-000000000001-0123456789ab-cc.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "fetchedAt": int((time.time() - 300) * 1000),
+                "catalog": {
+                    "config": {
+                        "models": [{"id": i, "name": n} for _a, i, n in claude_models],
+                        "provider_alias_targets": {
+                            a: {"default": i} for a, i, _n in claude_models
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (HOME / ".codex").mkdir(parents=True, exist_ok=True)
+    (HOME / ".codex" / "models_cache.json").write_text(
+        json.dumps(
+            {
+                "fetched_at": datetime.now(UTC).isoformat(),
+                "models": [
+                    {
+                        "slug": slug,
+                        "display_name": name,
+                        "visibility": "list",
+                        "priority": at,
+                    }
+                    for at, (slug, name) in enumerate(
+                        [
+                            ("gpt-6.2-sol", "GPT-6.2-Sol"),
+                            ("gpt-6.2-luna", "GPT-6.2-Luna"),
+                            ("gpt-6-codex", "GPT-6-Codex"),
+                        ]
+                    )
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
     def limits_for(now: datetime) -> dict:
         window = AIUsageService._window

@@ -5,10 +5,12 @@
 - The repository is only read (git diff · status · log). Nothing such as staging is changed.
 """
 
+import hashlib
 import json
 import os
 import re
 import secrets
+import time
 from pathlib import Path
 
 import httpx
@@ -198,7 +200,25 @@ def discover_model(
     return {"model": active, "models": models}
 
 
+MODELS_TTL = 60.0
+# (address, token digest) → (when fetched · monotonic, result) — only successful answers are kept
+_models_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+
+
 def _list_models(models_url: str, token: str) -> dict:
+    """The models the API offers right now. An answer is kept for a minute (typing in the form asks repeatedly)."""
+    key = (models_url, hashlib.sha256(token.encode()).hexdigest())
+    kept = _models_cache.get(key)
+    if kept and time.monotonic() - kept[0] < MODELS_TTL:
+        return kept[1]
+    found = _fetch_models(models_url, token)
+    if len(_models_cache) > 32:
+        _models_cache.clear()
+    _models_cache[key] = (time.monotonic(), found)
+    return found
+
+
+def _fetch_models(models_url: str, token: str) -> dict:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         with httpx.Client(timeout=15.0, follow_redirects=False) as client:

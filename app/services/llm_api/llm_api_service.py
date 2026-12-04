@@ -38,7 +38,7 @@ from pathlib import Path
 from app.i18n import _, translate
 from app.i18n import default as default_language
 from app.paths import data_dir, find_command
-from app.services.llm_api import llm_sandbox
+from app.services.llm_api import llm_models, llm_sandbox
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ NAME_MAX = 40
 MAX_TOKENS = 50
 MAX_ALIASES = 50
 LOG_KEEP = 500
-CLAUDE_MODELS = ("fable", "opus", "sonnet", "haiku")
+CLAUDE_MODELS = llm_models.CLAUDE_ALIASES
 STRATEGIES = ("order", "round_robin")
 DEFAULTS = {
     "enabled": False,
@@ -209,9 +209,11 @@ def _public_token(record: dict) -> dict:
     }
 
 
-def state() -> dict:
+def state(refresh_models: bool = False) -> dict:
+    """refresh_models: ask every provider for its model list again instead of using the kept one."""
     with _lock:
         config = _load()
+    groups = model_groups(config, refresh_models)
     providers = []
     for provider in PROVIDERS:
         listing = _accounts(provider)
@@ -255,7 +257,8 @@ def state() -> dict:
         "keep_content": config["keep_content"],
         "content_days": config["content_days"],
         "tokens": tokens,
-        "models": [m["id"] for m in models(config)],
+        "models": [m["id"] for group in groups for m in group["models"]],
+        "model_groups": groups,
         "active": _active,
         "sandbox": {
             "problem": llm_sandbox.problem(),
@@ -327,6 +330,7 @@ def set_account(provider: str, account_id: str, on: bool) -> None:
         flags[account_id] = bool(on)
         config["accounts"][provider] = flags
         _save(config)
+    reset_models()
     logger.info(
         "LLM API: %s account %s turned %s", provider, account_id, "on" if on else "off"
     )
@@ -494,54 +498,116 @@ def _route(model: str, aliases: dict) -> tuple[str, str]:
     return provider, sub
 
 
-def codex_models() -> list[str]:
-    """Model names Codex can use — read from the list the Codex CLI downloaded (~/.codex/models_cache.json)."""
+MODELS_TTL = 60.0
+_models_lock = threading.Lock()
+# provider → (when read · monotonic, {"models": [{"id", "name"}], "fetched": epoch seconds})
+_models_cache: dict[str, tuple[float, dict]] = {}
+
+
+def reset_models() -> None:
+    """Forget the kept lists (after the accounts the API may use changed)."""
+    with _models_lock:
+        _models_cache.clear()
+
+
+def _claude_uuids(config: dict) -> list[str]:
+    """Anthropic account uuids of the Claude accounts the API may use, the signed-in one first."""
+    from app.services.accounts import claude_accounts
+
+    listing = _accounts("claude")
+    flags = _account_flags(config, "claude", listing)
+    known = claude_accounts.account_uuids()
+    return [
+        known[a["id"]]
+        for a in listing["accounts"]
+        if flags.get(a["id"]) and known.get(a["id"])
+    ]
+
+
+def provider_models(
+    provider: str, config: dict | None = None, refresh: bool = False
+) -> dict:
+    """{"models": [{"id", "name"}], "fetched"} — what the provider offers right now, kept for a minute.
+
+    refresh=True reads it again now (Gemini: asks its CLI again and waits for the answer)."""
+    now = time.monotonic()
+    with _models_lock:
+        kept = _models_cache.get(provider)
+    if kept and not refresh and now - kept[0] < MODELS_TTL:
+        return kept[1]
     try:
-        from app.services.accounts import codex_accounts
+        if provider == "claude":
+            from app.services.accounts import claude_accounts
 
-        data = json.loads(
-            (codex_accounts.codex_home() / "models_cache.json").read_text(
-                encoding="utf-8"
+            if config is None:
+                with _lock:
+                    config = _load()
+            found = llm_models.claude_models(
+                claude_accounts.claude_root(), _claude_uuids(config)
             )
-        )
-    except (OSError, ValueError):
-        return []
-    found = []
-    for item in data.get("models") or [] if isinstance(data, dict) else []:
-        slug = item.get("slug") if isinstance(item, dict) else None
-        if (
-            isinstance(slug, str)
-            and MODEL_RE.match(slug)
-            and item.get("visibility") == "list"
-        ):
-            found.append((item.get("priority") or 999, slug))
-    return [slug for _priority, slug in sorted(found)]
+        elif provider == "codex":
+            from app.services.accounts import codex_accounts
+
+            found = llm_models.codex_models(codex_accounts.codex_home())
+        else:
+            found = llm_models.gemini_models(refresh)
+    except Exception:  # noqa: BLE001 — a list that cannot be read is shown as empty, the API keeps working
+        logger.exception("LLM API: could not read the %s model list", provider)
+        found = kept[1] if kept else {"models": [], "fetched": 0.0}
+    with _models_lock:
+        _models_cache[provider] = (time.monotonic(), found)
+    return found
 
 
-def gemini_models() -> list[str]:
-    """Model names Gemini (Antigravity CLI) can use (`agy models` — kept by gemini_service)."""
-    from app.services.accounts import gemini_service
-
-    return [m["id"] for m in gemini_service.models() if MODEL_RE.match(m["id"])]
+def _shown_providers(config: dict) -> list[str]:
+    return [p for p in PROVIDERS if config["providers"].get(p, True) and installed(p)]
 
 
-def models(config: dict | None = None) -> list[dict]:
+def model_groups(config: dict | None = None, refresh: bool = False) -> list[dict]:
+    """The model list by provider, for the admin page: [{provider, label, fetched, models: [{id, name}]}]."""
     if config is None:
         with _lock:
             config = _load()
-    out = []
-    if config["providers"].get("claude", True) and installed("claude"):
-        out.append({"id": "claude", "owned_by": "anthropic"})
-        out += [{"id": f"claude/{m}", "owned_by": "anthropic"} for m in CLAUDE_MODELS]
-    if config["providers"].get("codex", True) and installed("codex"):
-        out.append({"id": "codex", "owned_by": "openai"})
-        out += [{"id": f"codex/{m}", "owned_by": "openai"} for m in codex_models()]
-    if config["providers"].get("gemini", True) and installed("gemini"):
-        out.append({"id": "gemini", "owned_by": "google"})
-        out += [{"id": f"gemini/{m}", "owned_by": "google"} for m in gemini_models()]
-    known = {m["id"] for m in out}
-    out += [{"id": a, "owned_by": "alias"} for a in config["aliases"] if a not in known]
-    return out
+    groups = []
+    for provider in _shown_providers(config):
+        found = provider_models(provider, config, refresh)
+        label = PROVIDER_LABEL[provider]
+        groups.append(
+            {
+                "provider": provider,
+                "label": label,
+                "fetched": found["fetched"],
+                "models": [
+                    {"id": provider, "name": _("{provider} 기본 모델", provider=label)}
+                ]
+                + [
+                    {"id": f"{provider}/{m['id']}", "name": m["name"]}
+                    for m in found["models"]
+                ],
+            }
+        )
+    known = {m["id"] for group in groups for m in group["models"]}
+    aliases = [
+        {"id": alias, "name": str(target)}
+        for alias, target in config["aliases"].items()
+        if alias not in known
+    ]
+    if aliases:
+        groups.append(
+            {"provider": "alias", "label": _("별칭"), "fetched": 0.0, "models": aliases}
+        )
+    return groups
+
+
+OWNERS = {"claude": "anthropic", "codex": "openai", "gemini": "google"}
+
+
+def models(config: dict | None = None) -> list[dict]:
+    return [
+        {"id": m["id"], "owned_by": OWNERS.get(group["provider"], "alias")}
+        for group in model_groups(config)
+        for m in group["models"]
+    ]
 
 
 def resolve(model: str | None, record: dict | None) -> tuple[str, str, list[dict]]:

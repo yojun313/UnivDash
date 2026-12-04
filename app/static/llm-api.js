@@ -164,6 +164,7 @@
     const aliases = Object.entries(state.aliases || {});
     $('llmSettings').innerHTML = [
       [t('기본 모델'), state.default_model, t('요청에 model 이 없을 때')],
+      [t('모델 목록'), modelSummary(), t('지금 쓸 수 있는 모델')],
       [t('계정 고르는 방법'), state.strategy === 'round_robin' ? t('돌아가며 (요청마다 다음 계정)') : t('순서대로 (지금 로그인된 계정 먼저, 한도가 차면 다음 계정)')],
       [t('동시에 처리할 요청'), t('{requests}건', { requests: state.max_concurrency })],
       [t('응답 제한 시간'), t('{sec}초', { sec: state.timeout })],
@@ -191,8 +192,7 @@
     }).join('') : `<p class="llm-empty">${t('토큰이 없습니다. 토큰을 만들어야 API 를 쓸 수 있습니다.')}</p>`;
 
     const select = $('llmTestModel');
-    const chosen = select.value || state.default_model;
-    select.innerHTML = state.models.map((m) => `<option value="${escapeHtml(m)}"${m === chosen ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
+    select.innerHTML = modelOptions(select.value || state.default_model);
 
     $('llmLog').innerHTML = state.log.length ? `<table class="llm-log"><thead><tr><th>${t('시각')}</th><th>${t('토큰')}</th><th>${t('모델')}</th><th>${t('계정')}</th><th>${t('결과')}</th><th>${t('걸린 시간')}</th><th>${t('입력')}</th><th>${t('출력')}</th><th>IP</th><th></th></tr></thead><tbody>${
       state.log.map((e) => `<tr><td>${escapeHtml(when(e.ts))}</td><td>${escapeHtml(e.token || '')}</td><td>${escapeHtml(e.model || '')}${e.stream ? ' <span style="opacity:.5">stream</span>' : ''}</td><td>${escapeHtml(e.account || '—')}</td>
@@ -200,6 +200,32 @@
     }</tbody></table>` : `<p class="llm-empty">${t('아직 요청이 없습니다.')}</p>`;
     renderExample();
   }
+
+  // ── Model list (what each provider offers right now — asked by the server, kept for a short while) ──
+  const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  function modelOptions(chosen) {
+    const groups = state.model_groups || [];
+    const known = groups.some((g) => g.models.some((m) => m.id === chosen));
+    const option = (m) => `<option value="${escapeHtml(m.id)}"${m.id === chosen ? ' selected' : ''}>${escapeHtml(m.name && m.name !== m.id ? `${m.id} — ${m.name}` : m.id)}</option>`;
+    return (chosen && !known ? `<option value="${escapeHtml(chosen)}" selected>${escapeHtml(t('{model} (지금 목록에 없음)', { model: chosen }))}</option>` : '')
+      + groups.map((g) => `<optgroup label="${escapeHtml(g.label)}">${g.models.map(option).join('')}</optgroup>`).join('');
+  }
+  function modelSummary() {
+    const groups = (state.model_groups || []).filter((g) => g.provider !== 'alias');
+    if (!groups.length) return t('없음');
+    // the provider's own name (e.g. "claude") is its default model, not one more model
+    return groups.map((g) => `${g.label} ${t('{count}개', { count: g.models.length - 1 })}${g.fetched ? ` (${t('{time} 조회', { time: clock(g.fetched) })})` : ''}`).join(' · ');
+  }
+  async function refreshModels(button) {
+    if (button) button.disabled = true;
+    try {
+      state = await api('/api/llm/models/refresh', { method: 'POST' });
+      render();
+      toast(t('모델 목록을 다시 조회했습니다.'), 'success');
+    } catch (error) { toast(error.message || t('모델 목록을 조회하지 못했습니다.'), 'error'); }
+    finally { if (button) button.disabled = false; }
+  }
+  $('llmModelsRefresh')?.addEventListener('click', (event) => refreshModels(event.currentTarget));
 
   function renderExample() {
     const url = baseUrl();
@@ -249,8 +275,10 @@
     const aliasText = Object.entries(state.aliases || {}).map(([a, target]) => `${a} = ${target}`).join('\n');
     ui().formSheet({
       title: t('API 설정'), subtitle: t('바꾸면 다음 요청부터 적용됩니다'),
-      fields: [{ name: 'default_model', label: t('기본 모델 (예: claude, claude/sonnet, codex, gemini)'), value: state.default_model, maxlength: 80 }],
-      extraHtml: `<label>${t('계정 고르는 방법')}<select name="strategy">
+      extraHtml: `<label>${t('기본 모델 — 요청에 model 이 없을 때 쓸 모델')}<span class="git-ai-model-row"><select name="default_model" data-default-model>${modelOptions(state.default_model)}</select>
+            <button type="button" class="sheet-cancel" data-models-refresh>${t('다시 조회')}</button></span></label>
+        <div class="text-xs text-white/60" data-models-status>${escapeHtml(modelSummary())}</div>
+        <label>${t('계정 고르는 방법')}<select name="strategy">
             <option value="order"${state.strategy === 'order' ? ' selected' : ''}>${t('순서대로 — 지금 로그인된 계정 먼저, 한도가 차면 다음 계정')}</option>
             <option value="round_robin"${state.strategy === 'round_robin' ? ' selected' : ''}>${t('돌아가며 — 요청마다 다음 계정 (한도를 고르게 씀)')}</option></select></label>
         <label>${t('동시에 처리할 요청 (1–8)')}<input name="max_concurrency" inputmode="numeric" value="${state.max_concurrency}" maxlength="1" autocomplete="off"></label>
@@ -260,6 +288,16 @@
         <label>${t('응답 제한 시간 (초, 10–1800)')}<input name="timeout" inputmode="numeric" value="${state.timeout}" maxlength="4" autocomplete="off"></label>
         <label>${t('모델 별칭 — 한 줄에 하나, "받을 이름 = 실제 모델"')}<textarea name="aliases" rows="4" spellcheck="false" placeholder="gpt-4o = claude/sonnet&#10;gpt-4o-mini = claude/haiku">${escapeHtml(aliasText)}</textarea></label>
         <p class="text-[11px] opacity-60 leading-5">${t('별칭을 두면 모델 이름이 gpt-4o 로 고정된 프로그램도 그대로 쓸 수 있습니다.')}</p>`,
+      onMount(body) {
+        const select = body.querySelector('[data-default-model]');
+        const button = body.querySelector('[data-models-refresh]');
+        button.addEventListener('click', async () => {
+          const chosen = select.value;
+          await refreshModels(button);
+          select.innerHTML = modelOptions(chosen);
+          body.querySelector('[data-models-status]').textContent = modelSummary();
+        });
+      },
       async onSubmit(values) {
         const aliases = {};
         String(values.aliases || '').split('\n').map((line) => line.trim()).filter(Boolean).forEach((line) => {

@@ -2215,15 +2215,17 @@
       } catch (error) { toast(error.message, 'error'); }
     }
     // The model picker of Gemini (Antigravity CLI) has no numbers, so it cannot be turned into a card → fetch the list and send "/model <name>" for the chosen one
-    async function pickGeminiModel(pane, sendFn, onSent) {
+    async function pickGeminiModel(pane, sendFn, onSent, refresh = false) {
       let data;
-      try { data = await api('GET', '/api/agent/models?agent=gemini'); }
+      if (refresh) toast(t('모델 목록을 다시 조회하는 중입니다…'), 'info', null, 2500);
+      try { data = await api('GET', `/api/agent/models?agent=gemini${refresh ? '&refresh=true' : ''}`); }
       catch (error) { toast(error.message, 'error'); return; }
       if (!data.models?.length) { toast(t('모델 목록을 받지 못했습니다. 잠시 뒤 다시 시도해 주십시오.'), 'warn'); return; }
+      const fetched = data.fetched ? new Date(data.fetched * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
       actionSheet({
         title: t('Gemini 모델 선택'),
-        subtitle: t('Antigravity CLI 에서 사용할 수 있는 모델입니다.'),
-        actions: data.models.map((model) => ({
+        subtitle: fetched ? t('Antigravity CLI 에서 지금 쓸 수 있는 모델입니다. ({time} 조회)', { time: fetched }) : t('Antigravity CLI 에서 사용할 수 있는 모델입니다.'),
+        actions: [...data.models.map((model) => ({
           icon: 'fa-microchip', label: model.name || model.id, desc: model.id,
           onClick: async () => {
             try {
@@ -2232,7 +2234,7 @@
               onSent?.();
             } catch (error) { toast(error.message, 'error'); }
           },
-        })),
+        })), { icon: 'fa-rotate', label: t('목록 다시 조회'), onClick: () => pickGeminiModel(pane, sendFn, onSent, true) }],
       });
     }
     modelBtn.addEventListener('pointerdown', (event) => event.preventDefault());

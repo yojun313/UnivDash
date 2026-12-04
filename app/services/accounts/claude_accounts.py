@@ -300,6 +300,15 @@ def list_accounts() -> dict:
         return {"accounts": accounts, "active": active}
 
 
+def account_uuids() -> dict[str, str]:
+    """{account id: Anthropic account uuid} of the saved accounts (no tokens)."""
+    with _lock:
+        return {
+            account_id: str(record.get("account_uuid") or "")
+            for account_id, record in _profiles().items()
+        }
+
+
 # ── Remaining limits of saved (not currently signed-in) accounts ────────────────
 # The usage API is read with the saved token. If the access token has expired it is refreshed the same way
 # Claude Code does, and the new token is saved to that account's file right away (a refresh invalidates the

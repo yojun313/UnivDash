@@ -75,6 +75,7 @@
                         <p class="mb-3 text-xs font-bold uppercase tracking-wider text-white/50"><i class="fas fa-flask mr-1.5 text-emerald-400"></i>{{ t("시험해 보기") }}</p>
                         <div class="flex flex-wrap gap-2">
                             <select id="llmTestModel" class="llm-input" aria-label="{{ t('모델') }}"></select>
+                            <button type="button" id="llmModelsRefresh" class="llm-btn" title="{{ t('모델 목록 다시 조회') }}" aria-label="{{ t('모델 목록 다시 조회') }}"><i class="fas fa-rotate"></i></button>
                             <button type="button" id="llmTestRun" class="llm-btn primary"><i class="fas fa-play"></i> {{ t("보내기") }}</button>
                         </div>
                         <textarea id="llmTestPrompt" class="llm-input mt-2 w-full" rows="3" maxlength="20000" placeholder="{{ t('프롬프트를 적어 보십시오 (토큰 없이, 서버가 꺼져 있어도 시험할 수 있습니다)') }}">{{ t("안녕! 한 문장으로 자기소개해 줘.") }}</textarea>

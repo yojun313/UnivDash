@@ -581,6 +581,12 @@ async def llm_state():
     return await asyncio.to_thread(llm.state)
 
 
+@router.post("/api/llm/models/refresh", dependencies=api_auth)
+async def llm_models_refresh():
+    """Asks every provider for its model list again now (the kept lists are replaced)."""
+    return await asyncio.to_thread(llm.state, True)
+
+
 class SetupBody(BaseModel):
     # the sudo password, only when sudo asks for one: used for that single run, never stored or logged
     password: str | None = Field(default=None, max_length=256)
