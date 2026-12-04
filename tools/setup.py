@@ -9,7 +9,6 @@ shown once on the terminal and nowhere else.
 """
 
 import argparse
-import getpass
 import os
 import re
 import secrets
@@ -20,8 +19,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import setup_ui as ui
 
 ENV_FILE = ROOT / ".env"
+USER_RE = r"[A-Za-z0-9._@-]{1,64}"
 MIN_PASSWORD = 12
 WORDS = [
     "amber",
@@ -61,31 +64,20 @@ def _tty():
         return None
 
 
-def ask(stream, question: str, default: str) -> str:
-    sys.stdout.write(f"{question} [{default}]: ")
-    sys.stdout.flush()
-    answer = stream.readline().strip()
-    return answer or default
-
-
-def ask_password(stream) -> tuple[str, bool]:
+def ask_password() -> tuple[str, bool]:
     """(password, generated). Enter generates a strong passphrase; a typed one is asked for twice."""
-    del stream  # getpass opens the terminal itself (works when the installer is piped)
     while True:
-        try:
-            password = getpass.getpass(
-                f"Password (at least {MIN_PASSWORD} characters, Enter = generate one): "
-            )
-            if not password:
-                return generate_password(), True
-            if len(password) < MIN_PASSWORD:
-                print(f"  Too short: use {MIN_PASSWORD} characters or more.")
-                continue
-            again = getpass.getpass("Type the password again to confirm: ")
-        except (EOFError, KeyboardInterrupt):
-            raise SystemExit("\nSetup cancelled.") from None
-        if again != password:
-            print("  The two passwords do not match. Try again.")
+        password = ui.ask_secret(
+            f"Password (at least {MIN_PASSWORD} characters, Enter = generate one)"
+        )
+        if not password:
+            ui.ok("A strong password will be generated and shown at the end.")
+            return generate_password(), True
+        if len(password) < MIN_PASSWORD:
+            ui.problem(f"Too short: use {MIN_PASSWORD} characters or more.")
+            continue
+        if ui.ask_secret("Type the password again to confirm") != password:
+            ui.problem("The two passwords do not match. Try again.")
             continue
         return password, False
 
@@ -175,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if ENV_FILE.exists() and not args.reset:
-        print(
+        ui.plain(
             f".env already exists ({ENV_FILE}). Nothing changed. Use --reset to start over."
         )
         return 0
@@ -192,43 +184,62 @@ def main(argv: list[str] | None = None) -> int:
         if args.auto_update
         else env_update not in {"0", "false", "no", "off"}
     )
-    print("\n  UnivDash setup\n  ──────────────")
+    ui.banner(
+        "UnivDash setup",
+        "A few questions and the dashboard is ready. Press Enter to accept the value in [brackets]."
+        if stream is not None
+        else "No questions asked: every setting gets its default.",
+    )
     if stream is None:
         user, port, lan = default_user, default_port, args.lan
         auto_update = default_update
         password, generated = generate_password(), True
         site = default_site
     else:
-        print("  Press Enter to accept the value in [brackets].\n")
-        site = ask(
-            stream,
-            "Site name (shown in the header and the browser tab; change it later in Settings)",
-            default_site,
+        total = 6
+        ui.step(
+            1,
+            total,
+            "Site name",
+            "Shown in the header and the browser tab. Change it later in Settings.",
         )
-        user = ask(stream, "Login name", default_user)
-        password, generated = ask_password(stream)
+        site = ui.ask(stream, "Site name", default_site)
+        ui.step(2, total, "Login name", "The name you sign in with.")
         while True:
-            answer = ask(stream, "Port", str(default_port))
+            user = ui.ask(stream, "Login name", default_user)
+            if re.fullmatch(USER_RE, user):
+                break
+            ui.problem("Use letters, digits and . _ @ - only.")
+        ui.step(
+            3,
+            total,
+            "Password",
+            "Stored as a hash, never in plain text. Typing shows nothing on the screen.",
+        )
+        password, generated = ask_password()
+        ui.step(4, total, "Port", "The port the dashboard listens on.")
+        while True:
+            answer = ui.ask(stream, "Port", str(default_port))
             if answer.isdigit() and 1024 <= int(answer) <= 65535:
                 port = int(answer)
                 break
-            print("  Use a port number between 1024 and 65535.")
-        lan = args.lan or ask(
-            stream,
-            "Open it to other devices on your network, e.g. your phone? (y/N)",
-            "N",
-        ).lower().startswith("y")
-        answer = ask(
-            stream,
-            "Update UnivDash automatically when a new version is out? "
-            f"({'Y/n' if default_update else 'y/N'}; change it later in Settings)",
-            "Y" if default_update else "N",
-        ).lower()
-        auto_update = (
-            not answer.startswith("n") if default_update else answer.startswith("y")
+            ui.problem("Use a port number between 1024 and 65535.")
+        ui.step(
+            5,
+            total,
+            "Network",
+            "Open it to other devices on your network, e.g. your phone? Otherwise only this machine can reach it.",
         )
+        lan = args.lan or ui.ask_yes_no(stream, "Open to your network", False)
+        ui.step(
+            6,
+            total,
+            "Automatic updates",
+            "Check for a new version every hour and move to it by itself. Change it later in Settings › Update.",
+        )
+        auto_update = ui.ask_yes_no(stream, "Update automatically", default_update)
 
-    if not re.fullmatch(r"[A-Za-z0-9._@-]{1,64}", user):
+    if not re.fullmatch(USER_RE, user):
         raise SystemExit("Login name: use letters, digits and . _ @ - only.")
 
     site = " ".join(site.split())
@@ -257,36 +268,42 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     address = lan_address() if lan else None
-    print("\n  Done. Settings were saved to .env (readable only by you).\n")
+    rows = []
     if site and site != "UnivDash":
-        print(f"    Site name  : {site}")
-    print(f"    Login name : {user}")
+        rows.append(("Site name", site, ""))
+    rows.append(("Login name", user, ""))
     if generated:
-        print(f"    Password   : {password}")
-        print(
-            "                 ↑ shown only this once. Save it in your password manager."
+        rows.append(("Password", password, "secret"))
+        rows.append(
+            ("", "↑ shown only this once. Save it in your password manager.", "dim")
         )
     else:
-        print("    Password   : the one you typed (stored as a hash)")
-    print(f"    Address    : http://127.0.0.1:{port}")
-    print(
-        f"    Updates    : {'automatic (checked every hour)' if auto_update else 'manual (./univdash update)'}"
-    )
+        rows.append(("Password", "the one you typed (stored as a hash)", "dim"))
+    rows.append(("Address", f"http://127.0.0.1:{port}", "link"))
     if address:
-        print(f"    On your phone (same Wi-Fi / VPN): http://{address}:{port}")
-        print(
-            "\n  Note: plain http on a network is not encrypted. For access over the internet, put UnivDash"
+        rows.append(("On your phone", f"http://{address}:{port}", "link"))
+        rows.append(("", "same Wi-Fi / VPN", "dim"))
+    rows.append(
+        (
+            "Updates",
+            "automatic (checked every hour)"
+            if auto_update
+            else "manual (./univdash update)",
+            "",
         )
-        print(
-            "  behind HTTPS (Tailscale, Cloudflare Tunnel, nginx or Caddy) and set SESSION_HTTPS_ONLY=true."
+    )
+    ui.summary("Setup complete", rows, "Saved to .env (readable only by you)")
+    if address:
+        ui.warning(
+            "Plain http on a network is not encrypted",
+            "For access over the internet, put UnivDash behind HTTPS (Tailscale, Cloudflare Tunnel, "
+            "nginx or Caddy) and set SESSION_HTTPS_ONLY=true.",
         )
-    print(
-        "\n  Tip: after your first sign-in the dashboard offers to set up two-factor authentication"
+    ui.tip(
+        "after your first sign-in the dashboard offers to add a passkey and two-factor authentication. "
+        "Both are also in Settings › Sign-in · security."
     )
-    print(
-        "  (a QR code for your authenticator app). You can also do it later in Settings › Signed-in devices."
-    )
-    print("\n  Start it with:  ./univdash start\n")
+    ui.command("Start it with:", "./univdash start")
     return 0
 
 

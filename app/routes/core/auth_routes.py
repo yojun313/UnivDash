@@ -245,8 +245,9 @@ async def totp_disable(
 
 
 @router.post("/api/auth/totp/dismiss", dependencies=[Depends(AuthService.require_user)])
-async def totp_dismiss():
-    auth_service.totp_dismiss()
+async def totp_dismiss(all: bool = False):  # noqa: A002 — query name
+    """all=true: stop asking about a passkey as well (the sign-in prompt's "don't ask again")."""
+    auth_service.totp_dismiss(passkey=all)
     return {"ok": True}
 
 

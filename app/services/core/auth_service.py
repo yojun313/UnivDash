@@ -197,21 +197,29 @@ def check_password(password: str) -> bool:
 
 
 def totp_status() -> dict:
-    """{"enabled", "source": "env" | "web" | None, "prompt"}. `prompt`: ask once after sign-in whether to enrol."""
+    """{"enabled", "source": "env" | "web" | None, "prompt", "passkey_prompt"}.
+
+    `prompt` · `passkey_prompt`: ask after sign-in whether to enrol two-factor codes · a passkey."""
+    from app.services.core import passkeys
+
     state = _totp_state()
     source = "env" if _env_totp_secret() else "web" if state.get("secret") else None
     return {
         "enabled": source is not None,
         "source": source,
         "prompt": source is None and not state.get("dismissed"),
+        "passkey_prompt": not state.get("passkey_dismissed")
+        and not passkeys.any_registered(),
     }
 
 
-def totp_dismiss() -> None:
-    """Do not ask again whether to enrol (it stays available in Settings)."""
+def totp_dismiss(passkey: bool = False) -> None:
+    """Do not ask again whether to enrol (it stays available in Settings). passkey: the passkey question too."""
     with _totp_lock:
         state = dict(_totp_state())
         state["dismissed"] = True
+        if passkey:
+            state["passkey_dismissed"] = True
         _write_totp_state(state)
 
 

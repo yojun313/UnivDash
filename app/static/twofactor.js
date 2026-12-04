@@ -1,5 +1,6 @@
 // Two-factor authentication (authenticator app codes), enrolled in the browser.
-//  - asks once after sign-in whether to turn it on (later / don't ask again are remembered on the server)
+//  - asks once after sign-in whether to turn it on, together with adding a passkey (later / don't ask again
+//    are remembered on the server)
 //  - Settings › Signed-in devices has the same switch (window.UnivDashTwoFactor.open)
 // The secret is created and checked on the server; the QR code is drawn there too, so nothing leaves the site.
 (function () {
@@ -82,24 +83,54 @@
     if (current.enabled) disable(onDone); else enroll(onDone);
   }
 
-  // Once per browser session, right after sign-in: offer to turn it on.
-  async function ask() {
-    try { if (sessionStorage.getItem(ASKED)) return; sessionStorage.setItem(ASKED, '1'); } catch (error) { /* storage unavailable: ask on this page only */ }
+  // Adding a passkey asks for the password first, so a borrowed session cannot leave itself a way back in.
+  function addPasskey(onDone) {
+    const ua = navigator.userAgent;
+    const device = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : t('이 기기');
+    ui().formSheet({
+      title: t('패스키 추가'),
+      subtitle: t('비밀번호를 확인한 뒤, 이 기기(또는 휴대폰 · 보안 키)에 패스키를 만듭니다.'),
+      fields: [
+        { name: 'name', label: t('이름 (구분용)'), value: device, maxlength: 40 },
+        { name: 'password', label: t('비밀번호'), type: 'password', maxlength: 256, autocomplete: 'current-password' },
+      ],
+      submitLabel: t('계속'),
+      async onSubmit(values) {
+        await window.UnivDashPasskey.register(values.password || '', (values.name || '').trim());
+        U().toast(t('패스키를 등록했습니다. 다음부터 로그인 화면에서 「패스키로 로그인」을 누르면 됩니다.'), 'success');
+        setTimeout(() => onDone?.(), 400);   // after this sheet has closed
+      },
+    });
+  }
+
+  // Right after sign-in: offer a passkey and two-factor codes, whichever is not set up yet.
+  // After one is done the other is offered again, so both can be set up in one go.
+  async function ask(again) {
+    if (!again) {
+      try { if (sessionStorage.getItem(ASKED)) return; sessionStorage.setItem(ASKED, '1'); } catch (error) { /* storage unavailable: ask on this page only */ }
+    }
     let current;
     try { current = await status(); } catch (error) { return; }
-    if (!current.prompt || document.getElementById('sheetOverlay')?.hidden === false) return;   // another dialog is open: ask at the next page
+    const passkey = current.passkey_prompt && !!window.UnivDashPasskey?.supported();
+    const totp = current.prompt;
+    if ((!passkey && !totp) || document.getElementById('sheetOverlay')?.hidden === false) return;   // another dialog is open: ask at the next page
+    const next = () => ask(true);
     ui().actionSheet({
-      title: t('이중 인증을 등록하시겠습니까?'),
-      subtitle: t('비밀번호가 유출되어도 인증 앱의 코드 없이는 로그인할 수 없게 됩니다. 이 대시보드는 터미널에 입력할 수 있으므로 등록을 권장합니다.'),
+      title: passkey && totp ? t('패스키나 이중 인증을 등록하시겠습니까?') : passkey ? t('패스키를 등록하시겠습니까?') : t('이중 인증을 등록하시겠습니까?'),
+      subtitle: passkey && totp
+        ? t('패스키는 비밀번호 없이 지문 · 얼굴 · 기기 잠금으로 로그인하게 해 주고, 이중 인증은 비밀번호가 유출되어도 인증 앱의 코드 없이는 로그인할 수 없게 합니다. 이 대시보드는 터미널에 입력할 수 있으므로 둘 다 등록하기를 권장합니다.')
+        : passkey ? t('패스키를 등록하면 비밀번호 없이 지문 · 얼굴 · 기기 잠금으로 로그인할 수 있습니다. 가짜 사이트에서는 동작하지 않아 피싱에도 안전합니다.')
+          : t('비밀번호가 유출되어도 인증 앱의 코드 없이는 로그인할 수 없게 됩니다. 이 대시보드는 터미널에 입력할 수 있으므로 등록을 권장합니다.'),
       actions: [
-        { icon: 'fa-shield-halved', label: t('지금 등록'), desc: t('인증 앱으로 QR 코드를 스캔합니다 (1분 정도)'), onClick: () => enroll() },
+        ...(passkey ? [{ icon: 'fa-fingerprint', label: t('패스키 등록'), desc: t('이 기기 · 휴대폰 · 보안 키에 만듭니다 (비밀번호 확인 후)'), onClick: () => setTimeout(() => addPasskey(next), 250) }] : []),
+        ...(totp ? [{ icon: 'fa-shield-halved', label: passkey ? t('이중 인증 등록') : t('지금 등록'), desc: t('인증 앱으로 QR 코드를 스캔합니다 (1분 정도)'), onClick: () => enroll(() => setTimeout(next, 400)) }] : []),
         { icon: 'fa-clock', label: t('나중에'), desc: t('다음 로그인 때 다시 묻습니다'), onClick: () => {} },
-        { icon: 'fa-ban', label: t('다시 묻지 않기'), desc: t('설정 › 로그인 · 보안에서 언제든 등록할 수 있습니다'), onClick: () => { U().api('/api/auth/totp/dismiss', { method: 'POST' }).catch(() => {}); } },
+        { icon: 'fa-ban', label: t('다시 묻지 않기'), desc: t('설정 › 로그인 · 보안에서 언제든 등록할 수 있습니다'), onClick: () => { U().api('/api/auth/totp/dismiss?all=true', { method: 'POST' }).catch(() => {}); } },
       ],
     });
   }
 
   window.UnivDashTwoFactor = { open, status };
-  if (document.readyState === 'complete') setTimeout(ask, 800);
-  else window.addEventListener('load', () => setTimeout(ask, 800));
+  if (document.readyState === 'complete') setTimeout(() => ask(), 800);
+  else window.addEventListener('load', () => setTimeout(() => ask(), 800));
 })();

@@ -55,5 +55,11 @@
  "새 버전을 받았습니다. 서버를 다시 시작하는 중입니다…": "New version downloaded. The server is restarting…",
  "자동 업데이트 · 지금 버전": "Automatic update · current version",
  "{n}일": "{n}d",
- "{n}시간": "{n}h"
+ "{n}시간": "{n}h",
+ "패스키 등록": "Add a passkey",
+ "패스키나 이중 인증을 등록하시겠습니까?": "Add a passkey or two-factor authentication?",
+ "이 기기 · 휴대폰 · 보안 키에 만듭니다 (비밀번호 확인 후)": "Created on this device, a phone or a security key (after confirming the password)",
+ "패스키를 등록하시겠습니까?": "Add a passkey?",
+ "패스키를 등록하면 비밀번호 없이 지문 · 얼굴 · 기기 잠금으로 로그인할 수 있습니다. 가짜 사이트에서는 동작하지 않아 피싱에도 안전합니다.": "With a passkey you sign in with a fingerprint, face or device lock instead of the password. It does not work on a fake site, so it is safe against phishing.",
+ "패스키는 비밀번호 없이 지문 · 얼굴 · 기기 잠금으로 로그인하게 해 주고, 이중 인증은 비밀번호가 유출되어도 인증 앱의 코드 없이는 로그인할 수 없게 합니다. 이 대시보드는 터미널에 입력할 수 있으므로 둘 다 등록하기를 권장합니다.": "A passkey signs you in with a fingerprint, face or device lock instead of the password. Two-factor authentication means nobody can sign in without the code from your authenticator app, even if the password leaks. This dashboard can type into terminals, so setting up both is recommended."
 }

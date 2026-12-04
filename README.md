@@ -82,7 +82,7 @@ uv run python tools/demo/demo.py down
 The demo runs in its own folder with its own tmux socket, made-up projects, conversations and usage, and stand-in agents that only draw a screen. It reads no real account and calls no provider. The screenshots on this page come from it (`tools/demo/capture.py`).
 </details>
 
-After your first sign-in the dashboard offers to set up **two-factor authentication**: scan a QR code with an authenticator app and confirm one code.
+After your first sign-in the dashboard offers to add a **passkey** and to set up **two-factor authentication** (scan a QR code with an authenticator app and confirm one code). Finish one and it offers the other; "Don't ask again" stops both questions.
 
 Everything about signing in is managed in **Settings › Sign-in & security**:
 

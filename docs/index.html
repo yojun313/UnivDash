@@ -230,7 +230,7 @@
       <p class="sub">The installer checks what you have, downloads UnivDash into <code>~/UnivDash</code>, asks for a login, and starts it. It never uses sudo.</p>
       <div class="steps">
         <div class="card step"><h3>Install</h3><p>One command on the machine where your agents run. It registers itself with PM2 (installed for you when missing) and can keep itself up to date.</p><pre>curl -fsSL https://raw.githubusercontent.com/yojun313/UnivDash/main/install.sh | sh</pre></div>
-        <div class="card step"><h3>Log in</h3><p>Open the address it prints and sign in. The dashboard then offers two-factor authentication: scan a QR code with your authenticator app.</p><pre>http://127.0.0.1:8000</pre></div>
+        <div class="card step"><h3>Log in</h3><p>Open the address it prints and sign in. The dashboard then offers to add a passkey and two-factor authentication (scan a QR code with your authenticator app).</p><pre>http://127.0.0.1:8000</pre></div>
         <div class="card step"><h3>Open it anywhere</h3><p>Put it behind HTTPS (Tailscale, Cloudflare Tunnel, nginx or Caddy) to reach it from another computer, a tablet or a phone.</p><pre>~/UnivDash/univdash status</pre></div>
       </div>
       <p class="note" style="margin-top:22px">Want to look around first? <code>uv run python tools/demo/demo.py up</code> starts a demo with made-up projects and no real accounts.</p>
