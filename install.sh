@@ -8,17 +8,21 @@
 #   2. installs uv (the Python manager) into your home folder if you do not have it
 #   3. downloads UnivDash into ~/UnivDash (or updates it if it is already there)
 #   4. installs the Python dependencies into ~/UnivDash/.venv
-#   5. asks for a login name, password and port, and writes ~/UnivDash/.env
-#   6. on a first install, if PM2 is on this machine, asks whether to run UnivDash under PM2 and add it to the
-#      PM2 ecosystem file (~/ecosystem.config.js: an existing file gets one more app, a missing one is created)
-#   7. starts the dashboard in the background (with PM2 if you said yes, otherwise in its own tmux session)
+#   5. asks for a login name, password, port and whether to update automatically, and writes ~/UnivDash/.env
+#   6. on a first install, registers UnivDash with PM2 so it keeps running (restart after a crash) and adds it
+#      to the PM2 ecosystem file (~/ecosystem.config.js: an existing file gets one more app, a missing one is
+#      created). PM2 is installed first when it is missing, into your home folder (~/.local), and so is
+#      Node.js when the machine has none (official build from nodejs.org, checksum verified). No sudo.
+#   7. starts the dashboard in the background (with PM2, or in its own tmux session when PM2 could not be set up)
 #
 # Options (environment variables):
 #   UNIVDASH_DIR=/some/path     install somewhere else
 #   UNIVDASH_YES=1              ask nothing: user "admin", generated password, first free port from 8000
 #   UNIVDASH_SITE_NAME="..."    name shown as the site's title instead of "UnivDash" (also asked during setup)
 #   UNIVDASH_NO_START=1         install and configure only, do not start
-#   UNIVDASH_PM2=1              register with PM2 without asking (UNIVDASH_PM2=0: never ask, never register)
+#   UNIVDASH_PM2=0              do not install or use PM2 (run in a tmux session instead)
+#   UNIVDASH_PM2=1              register with PM2 also when this is not a first install
+#   UNIVDASH_AUTO_UPDATE=0      do not update automatically (default on a new install: on; also asked during setup)
 set -eu
 
 REPO="${UNIVDASH_REPO:-https://github.com/yojun313/UnivDash.git}"
@@ -89,19 +93,18 @@ if [ "${UNIVDASH_NO_START:-0}" = "1" ]; then
   exit 0
 fi
 
-# PM2 is offered once, on the first install, and only when it is already on this machine.
+# On a first install UnivDash is registered with PM2 right away. PM2 (and Node.js) are installed into the
+# home folder when missing. If that does not work out, it runs in its own tmux session instead.
 with_pm2=0
-if command -v pm2 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
-  case "${UNIVDASH_PM2:-ask}" in
-    1) step "Registering with PM2"
-       if ./univdash pm2 --yes; then with_pm2=1; fi ;;
-    0) ;;
-    *) if [ "$first_install" = "1" ] && [ "${UNIVDASH_YES:-0}" != "1" ]; then
-         step "PM2"
-         if ./univdash pm2; then with_pm2=1; fi
-       fi ;;
-  esac
-fi
+case "${UNIVDASH_PM2:-auto}" in
+  0) ;;
+  1) step "Registering with PM2"
+     if ./univdash pm2 --yes --install; then with_pm2=1; fi ;;
+  *) if [ "$first_install" = "1" ]; then
+       step "Registering with PM2"
+       if ./univdash pm2 --yes --install; then with_pm2=1; fi
+     fi ;;
+esac
 
 if [ "$with_pm2" = "1" ]; then
   say ""

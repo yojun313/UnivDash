@@ -2,13 +2,16 @@
 # UnivDash launcher.
 #
 #   ./univdash start     start the server in this terminal (runs setup first if there is no .env)
-#   ./univdash up        start it in the background, inside its own tmux session ("univdash")
+#   ./univdash up        start it in the background: under PM2 when PM2 is installed (registered on the first
+#                        run), otherwise inside its own tmux session ("univdash"). `up --tmux` forces tmux.
 #   ./univdash down      stop the background server
 #   ./univdash status    is it running? where?
 #   ./univdash logs      follow the background server's output
 #   ./univdash setup     create or replace the login / port settings (.env)
-#   ./univdash update    pull the latest version and refresh dependencies
-#   ./univdash pm2       run it under PM2 instead and add it to the PM2 ecosystem file (asks first)
+#   ./univdash update    pull the latest version, refresh dependencies and restart it when PM2 runs it
+#                        (automatic updates: Settings › Update, or UNIVDASH_AUTO_UPDATE=1 in .env)
+#   ./univdash pm2       run it under PM2 and add it to the PM2 ecosystem file (asks first; --yes: no question,
+#                        --install: install PM2 into your home folder when it is missing)
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
@@ -17,7 +20,8 @@ SESSION="univdash"
 say() { printf '%s\n' "$*"; }
 die() { printf 'univdash: %s\n' "$*" >&2; exit 1; }
 
-command -v uv >/dev/null 2>&1 || export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+# ~/.local/bin: where uv, and the PM2 / Node.js installed by `./univdash pm2 --install`, live
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH" ;; esac
 command -v uv >/dev/null 2>&1 || die "uv is not installed. Run ./install.sh (or see https://docs.astral.sh/uv/)."
 
 port() { sed -n 's/^PORT=//p' .env 2>/dev/null | tail -1 | tr -d '[:space:]'; }
@@ -36,6 +40,11 @@ case "${1:-start}" in
     ensure_env
     if running; then say "UnivDash is already running (tmux session '$SESSION')."; exit 0; fi
     if by=$(managed); then say "UnivDash is managed by PM2 (${by% *}). Start it with:  pm2 start ${by% *}"; exit 0; fi
+    if [ "${2:-}" != "--tmux" ] && [ "${UNIVDASH_PM2:-auto}" != "0" ] && command -v pm2 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
+      say "PM2 is installed: registering UnivDash with it (./univdash up --tmux uses a tmux session instead)."
+      if uv run --quiet python tools/pm2_register.py --yes; then say "UnivDash is running under PM2: http://127.0.0.1:$(port)"; exit 0; fi
+      say "PM2 could not start it. Starting it in a tmux session instead."
+    fi
     tmux new-session -d -s "$SESSION" -n server "uv run --quiet python run.py; echo; echo 'UnivDash stopped. Press Enter to close.'; read -r _"
     say "UnivDash is running in the background: http://127.0.0.1:$(port)"
     say "  ./univdash logs    watch the output (Ctrl+B then D to leave)"
@@ -64,7 +73,8 @@ case "${1:-start}" in
   update)
     git pull --ff-only
     uv sync
-    say "Updated. Restart the server to use the new version (./univdash down && ./univdash up, or pm2 restart)."
+    if by=$(managed); then pm2 restart "${by% *}" >/dev/null && say "Updated and restarted (PM2 process '${by% *}')."
+    else say "Updated. Restart the server to use the new version (./univdash down && ./univdash up)."; fi
     ;;
   pm2)
     shift
@@ -72,7 +82,7 @@ case "${1:-start}" in
     exec uv run --quiet python tools/pm2_register.py "$@"
     ;;
   -h|--help|help)
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     die "unknown command '$1' (try ./univdash help)"

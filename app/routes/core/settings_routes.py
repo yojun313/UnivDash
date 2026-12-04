@@ -32,6 +32,10 @@ class SettingsUpdate(BaseModel):
     )
     # empty: back to the default name
     site_name: str | None = Field(default=None, max_length=200)
+    auto_update: bool | None = None
+    auto_update_hours: int | None = Field(
+        default=None, ge=1, le=settings_service.AUTO_UPDATE_HOURS_MAX
+    )
 
 
 def _payload(value: settings_service.ServerSettings) -> dict:
@@ -73,6 +77,28 @@ async def write_settings(
         ) from error
     logger.info("settings changed · %s · %s", user, changes)
     return _payload(value)
+
+
+# ── Self update ────────────────────────────────────────────────────────────────
+
+
+@router.get("/api/update", dependencies=api_auth)
+async def update_status():
+    from app.services.core import self_update
+
+    return await asyncio.to_thread(self_update.status)
+
+
+@router.post("/api/update/check")
+async def update_check(user: str = Depends(AuthService.require_user)):
+    """Check for a new version now and move to it (the server restarts itself afterwards)."""
+    from app.services.core import self_update
+
+    logger.info("self update requested · %s", user)
+    try:
+        return await asyncio.to_thread(self_update.check_now)
+    except self_update.UpdateError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 # ── Interface language (Korean / English) ──────────────────────────────────────

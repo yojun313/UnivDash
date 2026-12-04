@@ -3,6 +3,11 @@
     uv run python tools/pm2_register.py            # asks first
     uv run python tools/pm2_register.py --yes      # no question
     uv run python tools/pm2_register.py --status   # exit 0 when PM2 already runs this copy of UnivDash
+    uv run python tools/pm2_register.py --yes --install   # install PM2 first when it is missing
+
+--install puts PM2 into your home folder (~/.local), never with sudo. When Node.js is missing too, the official
+Node.js build for this machine is downloaded from nodejs.org, checked against its published SHA-256 and unpacked
+into ~/.local/share/univdash; node, npm, npx and pm2 are linked into ~/.local/bin.
 
 PM2 keeps the server running after a crash, and after a reboot once `pm2 startup` has been set up. The entry is
 added to the ecosystem file (~/ecosystem.config.js, or PM2_ECOSYSTEM_FILE): an existing file keeps every app it
@@ -14,10 +19,17 @@ Exit codes: 0 UnivDash runs under PM2 · 3 nothing was changed (declined, or PM2
 """
 
 import argparse
+import hashlib
 import json
+import os
+import platform
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +37,133 @@ sys.path.insert(0, str(ROOT))
 
 APP_NAME = "univdash"
 DECLINED = 3
+NODE_LINE = (
+    "latest-v24.x"  # the Node.js release line installed when the machine has none
+)
+NODE_DIST = f"https://nodejs.org/dist/{NODE_LINE}"
+NODE_MAX_BYTES = 200 * 1024 * 1024
+LOCAL = Path.home() / ".local"
+LOCAL_BIN = LOCAL / "bin"
+
+
+def _use_local_bin() -> None:
+    """~/.local/bin is where --install puts node and pm2; a login shell may not have it on PATH yet."""
+    parts = os.environ.get("PATH", "").split(os.pathsep)
+    if str(LOCAL_BIN) not in parts:
+        os.environ["PATH"] = os.pathsep.join([str(LOCAL_BIN), *parts])
+
+
+def _link(target: Path, name: str) -> None:
+    """~/.local/bin/<name> → target. A file that is already there and is not such a link is left alone."""
+    LOCAL_BIN.mkdir(parents=True, exist_ok=True)
+    link = LOCAL_BIN / name
+    if link.is_symlink():
+        link.unlink()
+    elif link.exists():
+        return
+    link.symlink_to(target)
+
+
+def _download(url: str, limit: int) -> bytes:
+    if not url.startswith("https://nodejs.org/"):
+        raise OSError("unexpected download address")
+    request = urllib.request.Request(url, headers={"User-Agent": "univdash-installer"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise OSError("download is larger than expected")
+    return data
+
+
+def install_node(say=print) -> bool:
+    """Official Node.js build into ~/.local/share/univdash (no sudo). False when this machine is not covered."""
+    system = platform.system().lower()
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
+        platform.machine().lower()
+    )
+    if system not in {"linux", "darwin"} or not arch:
+        say("  There is no Node.js build for this machine to install automatically.")
+        return False
+    if system == "linux" and platform.libc_ver()[0] != "glibc":
+        say(
+            "  This system does not use glibc; install Node.js with its package manager."
+        )
+        return False
+    try:
+        sums = _download(f"{NODE_DIST}/SHASUMS256.txt", 1024 * 1024).decode()
+        match = re.search(
+            rf"^([0-9a-f]{{64}})\s+(node-(v\d+\.\d+\.\d+)-{system}-{arch}\.tar\.gz)$",
+            sums,
+            re.MULTILINE,
+        )
+        if not match:
+            say("  Could not find a Node.js build for this machine.")
+            return False
+        digest, filename, version = match.groups()
+        say(f"  Downloading Node.js {version} into your home folder…")
+        archive = _download(f"{NODE_DIST}/{filename}", NODE_MAX_BYTES)
+        if hashlib.sha256(archive).hexdigest() != digest:
+            say(
+                "  The Node.js download does not match its published checksum. Not installed."
+            )
+            return False
+        base = LOCAL / "share" / "univdash"
+        base.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base, prefix=".node-") as folder:
+            packed = Path(folder) / filename
+            packed.write_bytes(archive)
+            with tarfile.open(packed) as tar:
+                tar.extractall(folder, filter="tar")  # refuses paths outside the folder
+            unpacked = Path(folder) / filename.removesuffix(".tar.gz")
+            target = base / f"node-{version}"
+            if target.exists():
+                shutil.rmtree(target)
+            unpacked.rename(target)
+    except (OSError, tarfile.TarError, ValueError) as error:
+        say(f"  Node.js could not be installed: {error}")
+        return False
+    for name in ("node", "npm", "npx"):
+        _link(target / "bin" / name, name)
+    _use_local_bin()
+    return bool(shutil.which("node") and shutil.which("npm"))
+
+
+def ensure_pm2(say=print) -> bool:
+    """PM2 (and Node.js when missing) installed into the home folder. True when pm2 and node can be run."""
+    _use_local_bin()
+    if shutil.which("pm2") and shutil.which("node"):
+        return True
+    if not (shutil.which("node") and shutil.which("npm")) and not install_node(say):
+        return False
+    say("  Installing PM2 into your home folder (~/.local)…")
+    try:
+        done = subprocess.run(
+            [
+                shutil.which("npm") or "npm",
+                "install",
+                "--global",
+                "--prefix",
+                str(LOCAL),
+                "--no-fund",
+                "--no-audit",
+                "--loglevel=error",
+                "pm2",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=900,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        say(f"  PM2 could not be installed: {error}")
+        return False
+    if done.returncode != 0 or not shutil.which("pm2"):
+        say((done.stderr or done.stdout).strip()[-600:])
+        say("  PM2 could not be installed.")
+        return False
+    say("  PM2 is installed.")
+    return True
 
 
 def _tty():
@@ -164,7 +303,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="only report whether PM2 runs this UnivDash",
     )
+    parser.add_argument(
+        "--install",
+        action="store_true",
+        help="install PM2 (and Node.js) into the home folder when missing",
+    )
     args = parser.parse_args(argv)
+    _use_local_bin()
 
     if args.status:
         running = pm2_process(ROOT)
@@ -173,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         return DECLINED
 
+    if args.install and not ensure_pm2():
+        return DECLINED
     if not shutil.which("pm2") or not shutil.which("node"):
         print("  PM2 is not installed (npm install -g pm2). Skipping.")
         return DECLINED

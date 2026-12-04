@@ -314,5 +314,20 @@
  "원격 저장소 이름이 올바르지 않습니다.": "The remote name is not valid.",
  "원격 저장소 주소를 입력해 주십시오.": "Please enter the remote address.",
  "별칭": "Aliases",
- "{provider} 기본 모델": "{provider} default model"
+ "{provider} 기본 모델": "{provider} default model",
+ "이 서버의 커밋과 원격의 커밋이 갈라져 있어 업데이트하지 않았습니다. 직접 정리해 주십시오.": "Not updated: this server's commits and the remote's have diverged. Please sort it out by hand.",
+ "모듈 설치(uv sync)가 시간 안에 끝나지 않았습니다.": "Installing modules (uv sync) did not finish in time.",
+ "특정 커밋을 직접 체크아웃한 상태여서 업데이트하지 않았습니다.": "Not updated: a specific commit is checked out (detached HEAD).",
+ "새 버전을 확인하지 못했습니다: {detail}": "Could not check for a new version: {detail}",
+ "UnivDash 폴더에 커밋하지 않은 변경이 있어 업데이트하지 않았습니다. 변경을 커밋하거나 되돌리면 다음 확인 때 업데이트됩니다.": "Not updated: the UnivDash folder has uncommitted changes. Commit or revert them and the next check will update.",
+ "새 버전에서 {name} 을 읽지 못했습니다.": "Could not read {name} from the new version.",
+ "uv 를 찾을 수 없어 새 버전의 모듈을 설치하지 못했습니다.": "uv was not found, so the new version's modules could not be installed.",
+ "이 브랜치에는 받아 올 원격 브랜치가 없어 업데이트하지 않았습니다.": "Not updated: this branch has no remote branch to pull from.",
+ "새 버전으로 옮기지 못했습니다: {detail}": "Could not move to the new version: {detail}",
+ "git 으로 받은 설치가 아니어서 자동으로 업데이트할 수 없습니다.": "This copy was not installed with git, so it cannot update itself.",
+ "git 이 설치되어 있지 않습니다.": "git is not installed.",
+ "git 명령이 시간 안에 끝나지 않았습니다.": "The git command did not finish in time.",
+ "버전을 읽지 못했습니다.": "Could not read the version.",
+ "이미 업데이트를 확인하는 중입니다.": "An update check is already running.",
+ "모듈 설치(uv sync)에 실패했습니다: {detail}": "Installing modules (uv sync) failed: {detail}"
 }

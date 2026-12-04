@@ -48,6 +48,7 @@
     { id: 'monitor', icon: 'fa-gauge-high', label: t('사이드바'), desc: t('Overview · 서버 상태 (CPU · GPU …)') },
     { id: 'keys', icon: 'fa-keyboard', label: t('단축키'), desc: t('키 바꾸기 · 설정 내보내기 / 불러오기') },
     { id: 'site', icon: 'fa-signature', label: t('사이트'), desc: t('사이트 이름'), server: true },
+    { id: 'update', icon: 'fa-rotate', label: t('업데이트'), desc: t('자동 업데이트 · 지금 버전'), server: true },
     { id: 'upload', icon: 'fa-cloud-arrow-up', label: t('업로드 · 파일'), desc: t('최대 크기 · 보관 · 뷰어'), server: true },
     { id: 'devices', icon: 'fa-shield-halved', label: t('로그인 · 보안'), desc: t('패스키 · 이중 인증 · 비밀번호 · 로그인 기기'), server: true },
   ];
@@ -340,6 +341,7 @@
         </div>
       </div>`;
     }
+    if (id === 'update') return updateSection();
     const limit = server.limits.upload_max_mb;
     const gb = s.upload_max_mb >= 1024 && s.upload_max_mb % 1024 === 0;
     return `
@@ -612,6 +614,7 @@
     tab = id;
     raw.set(TAB_KEY, id);
     if (id === 'devices') { loadDevices(); loadTwoFactor(); loadPasskeys(); }
+    if (id === 'update') loadUpdate();
     render();
     overlay.querySelector('.ud-set-tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
   }
@@ -628,6 +631,69 @@
     document.querySelectorAll('[data-site-name]').forEach((el) => { el.textContent = name; });
     if (document.title.endsWith(old)) document.title = document.title.slice(0, -old.length) + name;
   }
+  // ── Update tab: UnivDash's own version · automatic update ──
+  const UPDATE_HOURS = [1, 3, 6, 12, 24, 72, 168];
+  let update = null;        // /api/update
+  let updateBusy = false;
+  const hoursLabel = (h) => (h % 24 === 0 ? t('{n}일', { n: h / 24 }) : t('{n}시간', { n: h }));
+  const updateStamp = (seconds) => (seconds ? new Date(seconds * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  function updateResult() {
+    if (!update) return t('확인하는 중…');
+    if (update.restarting) return t('새 버전을 받았습니다. 서버를 다시 시작하는 중입니다…');
+    if (update.restart_needed) return t('새 버전을 받았습니다. 서버를 다시 시작하면 적용됩니다.');
+    if (!update.checked) return t('아직 확인한 적이 없습니다.');
+    const at = updateStamp(update.checked);
+    if (update.result === 'current') return t('최신 버전입니다. ({time} 확인)', { time: at });
+    if (update.result === 'updated') return t('{from} → {to} 로 업데이트했습니다. ({time})', { from: update.previous, to: update.current, time: at });
+    return `${update.message || t('확인하지 못했습니다.')} (${at})`;
+  }
+  function updateSection() {
+    const s = server.settings;
+    const v = update?.version || {};
+    const versionText = !update ? t('확인하는 중…') : v.commit
+      ? `${v.commit}${v.branch ? ` · ${v.branch}` : ''}${v.date ? ` · ${new Date(v.date).toLocaleDateString([], { dateStyle: 'medium' })}` : ''}`
+      : t('git 으로 받은 설치가 아닙니다');
+    const hours = UPDATE_HOURS.includes(s.auto_update_hours) ? UPDATE_HOURS : [...UPDATE_HOURS, s.auto_update_hours].sort((a, b) => a - b);
+    const bad = update && !update.restart_needed && (update.result === 'failed' || update.result === 'skipped');
+    return `
+      <p class="ud-set-note">${t('UnivDash 가 받아 온 저장소를 주기적으로 확인해, 새 버전이 있으면 받아서(필요한 모듈 설치 포함) 서버를 다시 시작합니다. 다시 시작하는 몇 초 동안 화면이 잠깐 끊기고, 실행 중인 에이전트(tmux)는 영향을 받지 않습니다.')}</p>
+      <div class="ud-set-row">
+        <div class="ud-set-text"><p class="ud-set-title">${t('지금 버전')}</p><p class="ud-set-desc">${esc(versionText)}${v.subject ? `<br>${esc(v.subject)}` : ''}</p></div>
+        <button type="button" class="ud-set-btn" data-update-now${updateBusy || update?.restarting || (update && !update.supported) ? ' disabled' : ''}><i class="fas fa-rotate${updateBusy ? ' fa-spin' : ''}"></i> ${t('지금 확인 · 업데이트')}</button>
+      </div>
+      <div class="ud-set-row">
+        <div class="ud-set-text"><p class="ud-set-title">${t('마지막 확인')}</p><p class="ud-set-desc"${bad ? ' style="color:#fbbf24"' : ''}>${esc(updateResult())}</p></div>
+      </div>
+      ${switchHtml('server:auto_update', t('자동 업데이트'), t('정해 둔 주기마다 새 버전을 확인해 자동으로 업데이트합니다. 폴더에 커밋하지 않은 변경이 있으면 건드리지 않습니다.'), !!s.auto_update)}
+      <div class="ud-set-row">
+        <div class="ud-set-text"><p class="ud-set-title">${t('확인 주기')}</p><p class="ud-set-desc">${t('새 버전이 있는지 확인하는 간격입니다.')}</p></div>
+        <div class="ud-set-seg" role="group" aria-label="${t('확인 주기')}">
+          ${hours.map((h) => `<button type="button" data-update-hours="${h}" class="${h === s.auto_update_hours ? 'on' : ''}">${hoursLabel(h)}</button>`).join('')}
+        </div>
+      </div>`;
+  }
+  let updateTimer = null;
+  async function loadUpdate() {
+    try { update = await U().api('/api/update'); } catch { /* shown as "checking" until the next try */ }
+    if (overlay && !overlay.hidden && tab === 'update') render();
+    // while the server restarts the answer changes by itself: keep asking until it is back with the new version
+    clearTimeout(updateTimer);
+    if (update?.restarting && overlay && !overlay.hidden) updateTimer = setTimeout(loadUpdate, 3000);
+  }
+  async function updateNow() {
+    if (updateBusy) return;
+    updateBusy = true; render();
+    try {
+      update = await U().api('/api/update/check', { method: 'POST' });
+      if (update.restarting) U().toast(t('새 버전을 받았습니다. 서버를 다시 시작합니다.'), 'success', 4000);
+      else if (update.result === 'current') U().toast(t('이미 최신 버전입니다.'), 'success', 2500);
+      else if (update.result !== 'updated') U().toast(update.message || t('확인하지 못했습니다.'), 'warn', 6000);
+    } catch (error) { U().toast(error.message, 'error'); }
+    updateBusy = false;
+    if (update?.restarting) { clearTimeout(updateTimer); updateTimer = setTimeout(loadUpdate, 6000); }
+    render();
+  }
+
   async function saveServer(changes) {
     const seq = ++saveSeq;
     try {
@@ -674,6 +740,12 @@
     if (event.target.closest('[data-devices-reload]')) { devices = null; render(); loadDevices(); return; }
     const sw = event.target.closest('[data-switch]');
     if (sw) {
+      if (sw.dataset.switch.startsWith('server:')) {
+        // a server setting (saved on the server, not in this browser)
+        const name = sw.dataset.switch.slice(7);
+        if (server) saveServer({ [name]: !server.settings[name] });
+        return;
+      }
       const all = Object.values(SWITCHES).flat();
       const item = all.find(([id]) => id === sw.dataset.switch);
       if (!item) return;
@@ -722,6 +794,9 @@
       render();
       return;
     }
+    if (event.target.closest('[data-update-now]')) { updateNow(); return; }
+    const updateHours = event.target.closest('[data-update-hours]');
+    if (updateHours && server) { saveServer({ auto_update_hours: Number(updateHours.dataset.updateHours) }); return; }
     const upload = event.target.closest('[data-upload]');
     if (upload) { saveServer({ upload_max_mb: Number(upload.dataset.upload) }); return; }
     if (event.target.closest('[data-open-theme]')) {
@@ -827,6 +902,7 @@
     }
     if (!overlay.hidden) render();
     if (tab === 'devices') { loadDevices(); loadTwoFactor(); loadPasskeys(); }
+    if (tab === 'update') loadUpdate();
   }
   function close() {
     if (!overlay || overlay.hidden) return;

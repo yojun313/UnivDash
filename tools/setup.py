@@ -166,6 +166,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="listen on every interface (phone on the same network)",
     )
+    parser.add_argument(
+        "--auto-update",
+        choices=("on", "off"),
+        default=None,
+        help="update UnivDash automatically (default: on; change it later in Settings)",
+    )
     args = parser.parse_args(argv)
 
     if ENV_FILE.exists() and not args.reset:
@@ -180,9 +186,16 @@ def main(argv: list[str] | None = None) -> int:
     default_user = args.user or "admin"
     default_port = free_port(args.port or 8000)
     default_site = args.name or os.environ.get("UNIVDASH_SITE_NAME") or "UnivDash"
+    env_update = os.environ.get("UNIVDASH_AUTO_UPDATE", "").strip().lower()
+    default_update = (
+        args.auto_update == "on"
+        if args.auto_update
+        else env_update not in {"0", "false", "no", "off"}
+    )
     print("\n  UnivDash setup\n  ──────────────")
     if stream is None:
         user, port, lan = default_user, default_port, args.lan
+        auto_update = default_update
         password, generated = generate_password(), True
         site = default_site
     else:
@@ -205,6 +218,15 @@ def main(argv: list[str] | None = None) -> int:
             "Open it to other devices on your network, e.g. your phone? (y/N)",
             "N",
         ).lower().startswith("y")
+        answer = ask(
+            stream,
+            "Update UnivDash automatically when a new version is out? "
+            f"({'Y/n' if default_update else 'y/N'}; change it later in Settings)",
+            "Y" if default_update else "N",
+        ).lower()
+        auto_update = (
+            not answer.startswith("n") if default_update else answer.startswith("y")
+        )
 
     if not re.fullmatch(r"[A-Za-z0-9._@-]{1,64}", user):
         raise SystemExit("Login name: use letters, digits and . _ @ - only.")
@@ -225,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
             "SECRET_KEY": secrets.token_urlsafe(48),
             "PORT": str(port),
             "HOST": "0.0.0.0" if lan else "127.0.0.1",
+            "UNIVDASH_AUTO_UPDATE": "1" if auto_update else "0",
             **(
                 {"UNIVDASH_SITE_NAME": f'"{site}"'}
                 if site and site != "UnivDash"
@@ -246,6 +269,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("    Password   : the one you typed (stored as a hash)")
     print(f"    Address    : http://127.0.0.1:{port}")
+    print(
+        f"    Updates    : {'automatic (checked every hour)' if auto_update else 'manual (./univdash update)'}"
+    )
     if address:
         print(f"    On your phone (same Wi-Fi / VPN): http://{address}:{port}")
         print(

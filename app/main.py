@@ -29,7 +29,7 @@ from app.services.agents import (
     session_restore,
     tool_install,
 )
-from app.services.core import push_service
+from app.services.core import push_service, self_update
 from app.services.core.auth_service import SESSION_MAX_AGE
 from app.services.files import notebook_service, upload_service
 from app.services.git import git_auto_pull
@@ -54,6 +54,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(agent_update_all.update_prompt_loop()),
         asyncio.create_task(share_service.cleanup_loop()),
         asyncio.create_task(view_share_service.cleanup_loop()),
+        # UnivDash's own updates (only when turned on in Settings · at setup)
+        asyncio.create_task(self_update.loop()),
         # If the OpenAI-compatible API is on, keep the sandbox container up (if off, take down a leftover container)
         asyncio.create_task(llm_api_routes.sync_sandbox()),
     ]

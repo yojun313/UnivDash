@@ -1,4 +1,4 @@
-"""Server settings (values changed in the Settings window): maximum upload size, attachment retention, maximum viewer · edit size, maximum folder download size.
+"""Server settings (values changed in the Settings window): maximum upload size, attachment retention, maximum viewer · edit size, maximum folder download size, site name, automatic update.
 
 - Saved to settings.json (mode 600) in the data folder. A missing value falls back to the environment variable, then the default.
 - Out-of-range values are not saved (pydantic validation). On read, the file is not re-read while its modification time is unchanged.
@@ -26,6 +26,10 @@ ZIP_MAX_GB_LIMIT = 1024
 # The name shown as the site's title: header · browser tab · login page · home-screen app · notifications
 SITE_NAME_DEFAULT = "UnivDash"
 SITE_NAME_MAX = 40
+
+# Self update (app/services/core/self_update.py): how often the repository is checked
+AUTO_UPDATE_HOURS_DEFAULT = 1
+AUTO_UPDATE_HOURS_MAX = 7 * 24
 
 
 def clean_site_name(value: object) -> str:
@@ -67,6 +71,13 @@ class ServerSettings(BaseModel):
     )  # maximum folder size (before compression) for a folder download · folder share
     site_name: str = SITE_NAME_DEFAULT  # shown instead of "UnivDash" as the site's name
 
+    auto_update: bool = (
+        False  # fetch UnivDash's own repository and move to new versions
+    )
+    auto_update_hours: int = Field(
+        default=AUTO_UPDATE_HOURS_DEFAULT, ge=1, le=AUTO_UPDATE_HOURS_MAX
+    )
+
     @field_validator("site_name", mode="before")
     @classmethod
     def _site_name(cls, value: object) -> str:
@@ -88,6 +99,17 @@ def defaults() -> ServerSettings:
             )
         ),
         site_name=_env_site_name(),
+        auto_update=os.getenv("UNIVDASH_AUTO_UPDATE", "").strip().lower()
+        in {"1", "true", "yes", "on"},
+        auto_update_hours=int(
+            min(
+                AUTO_UPDATE_HOURS_MAX,
+                max(
+                    1,
+                    _env_float("UNIVDASH_AUTO_UPDATE_HOURS", AUTO_UPDATE_HOURS_DEFAULT),
+                ),
+            )
+        ),
     )
 
 
