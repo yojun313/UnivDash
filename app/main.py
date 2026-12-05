@@ -17,6 +17,7 @@ from app.routes.core import auth_routes, push_routes, settings_routes
 from app.routes.files import fs_routes, notebook_routes, upload_routes
 from app.routes.git import git_routes
 from app.routes.llm_api import llm_api_routes
+from app.services.accounts.ai_usage_service import AIUsageService
 from app.routes.server import domain_routes, server_routes
 from app.routes.sharing import share_routes, view_share_routes
 from app import i18n
@@ -56,6 +57,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(view_share_service.cleanup_loop()),
         # UnivDash's own updates (only when turned on in Settings · at setup)
         asyncio.create_task(self_update.loop()),
+        # The AI usage page adds up large session logs: read them once ahead of the first visit
+        asyncio.create_task(AIUsageService.warm_up()),
         # If the OpenAI-compatible API is on, keep the sandbox container up (if off, take down a leftover container)
         asyncio.create_task(llm_api_routes.sync_sandbox()),
     ]

@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import json
@@ -6,6 +7,7 @@ import os
 import re
 import select
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -72,11 +74,30 @@ class AIUsageService:
             i18n.current(),
         )
 
-        with cls._cache_lock:
-            cached = cls._cache.get(cache_key)
+        def fresh() -> dict[str, Any] | None:
+            with cls._cache_lock:
+                cached = cls._cache.get(cache_key)
             if cached and time.monotonic() - cached[0] < cls._cache_ttl_seconds:
                 return cached[1]
+            return None
 
+        result = fresh()
+        if result is not None:
+            return result
+        # One collection at a time: a second request waits for the first one's result instead of reading
+        # the same logs again beside it.
+        with cls._collect_lock:
+            result = fresh()
+            if result is None:
+                result = cls._collect(days, claude_root, codex_root)
+                with cls._cache_lock:
+                    cls._cache[cache_key] = (time.monotonic(), result)
+        return result
+
+    _collect_lock = threading.Lock()
+
+    @classmethod
+    def _collect(cls, days: int, claude_root: Path, codex_root: Path) -> dict[str, Any]:
         now = datetime.now().astimezone()
         dates = [
             (now.date() - timedelta(days=offset)) for offset in range(days - 1, -1, -1)
@@ -148,7 +169,7 @@ class AIUsageService:
             )
             saved_gemini = []
         gemini["active"] = True if saved_gemini else None
-        result = {
+        return {
             "generated_at": now.isoformat(),
             "window_days": days,
             "providers": [claude, *codex_summaries, gemini],
@@ -156,10 +177,6 @@ class AIUsageService:
             "claude_accounts": saved_claude,
             "gemini_accounts": saved_gemini,
         }
-
-        with cls._cache_lock:
-            cls._cache[cache_key] = (time.monotonic(), result)
-        return result
 
     # language → (time, auth version, result); set to None to invalidate
     _limits_cache: ClassVar[dict[str, tuple[float, int, dict]] | None] = None
@@ -688,42 +705,17 @@ class AIUsageService:
         stats = _Stats()
 
         for path in files:
-            fallback_time = cls._mtime(path)
-            # Claude Code writes one line per content block of a response, repeating the same usage.
-            # Without de-duplicating by (message.id, requestId) the tokens are counted nearly twice.
-            # Mid-stream lines can have a small output_tokens, so the largest value per message is kept.
-            entries: dict[
-                Any, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]
-            ] = {}
-            for index, record in enumerate(cls._read_jsonl(path)):
-                message = record.get("message")
-                if not isinstance(message, dict) or message.get("role") != "assistant":
-                    continue
-                usage = message.get("usage")
-                if not isinstance(usage, dict):
-                    continue
-                message_id = message.get("id")
-                key: Any = (
-                    (message_id, str(record.get("requestId") or ""))
-                    if isinstance(message_id, str) and message_id
-                    else index
-                )
-                previous = entries.get(key)
-                if previous is None or cls._as_int(
-                    usage.get("output_tokens")
-                ) >= cls._as_int(previous[2].get("output_tokens")):
-                    entries[key] = (record, message, usage)
-
-            for record, message, usage in entries.values():
-                input_tokens = cls._as_int(usage.get("input_tokens"))
-                output_tokens = cls._as_int(usage.get("output_tokens"))
-                cache_write = cls._as_int(usage.get("cache_creation_input_tokens"))
-                cache_read = cls._as_int(usage.get("cache_read_input_tokens"))
+            for (
+                timestamp,
+                input_tokens,
+                output_tokens,
+                cache_write,
+                cache_read,
+                session_id,
+                project,
+                model,
+            ) in cls._file_events("claude", path, cls._claude_file_events):
                 total_tokens = input_tokens + output_tokens + cache_write + cache_read
-                if total_tokens <= 0:
-                    continue
-
-                timestamp = cls._parse_timestamp(record.get("timestamp"), fallback_time)
                 if not cls._add_usage(
                     summary,
                     timestamp,
@@ -734,18 +726,10 @@ class AIUsageService:
                     total_tokens=total_tokens,
                 ):
                     continue
-
-                session_id = record.get("sessionId") or record.get("session_id")
-                session_key = (
-                    session_id
-                    if isinstance(session_id, str) and session_id
-                    else str(path)
-                )
-                cwd = record.get("cwd")
                 stats.add(
-                    model=message.get("model"),
-                    project=Path(cwd).name if isinstance(cwd, str) and cwd else None,
-                    session=session_key,
+                    model=model,
+                    project=project,
+                    session=session_id or str(path),
                     tokens=total_tokens,
                 )
 
@@ -1148,91 +1132,40 @@ class AIUsageService:
         latest_limits: tuple[datetime, dict[str, Any]] | None = None
 
         for path in files:
-            fallback_time = cls._mtime(path)
-            previous_total: dict[str, int] | None = None
-            session_id: str | None = None
-            project: str | None = None
-            model: str | None = None
-
-            for record in cls._read_jsonl(path):
-                payload = record.get("payload")
-                if not isinstance(payload, dict):
-                    continue
-
-                record_type = record.get("type")
-                payload_type = payload.get("type")
-                if record_type == "session_meta":
-                    candidate = payload.get("id")
-                    if isinstance(candidate, str) and candidate:
-                        session_id = candidate
-                    cwd = payload.get("cwd")
-                    if isinstance(cwd, str) and cwd:
-                        project = Path(cwd).name
-                    continue
-                if record_type == "turn_context":
-                    candidate = payload.get("model")
-                    if isinstance(candidate, str) and candidate:
-                        model = candidate
-                    continue
-                if record_type != "event_msg" or payload_type != "token_count":
-                    continue
-
-                timestamp = cls._parse_timestamp(record.get("timestamp"), fallback_time)
-                rate_limits = payload.get("rate_limits")
-                if isinstance(rate_limits, dict) and (
-                    latest_limits is None or timestamp > latest_limits[0]
-                ):
-                    latest_limits = (timestamp, rate_limits)
-
-                info = payload.get("info")
-                if not isinstance(info, dict):
-                    continue
-                current_total = info.get("total_token_usage")
-                if not isinstance(current_total, dict):
-                    continue
-
-                normalized = {
-                    "input": cls._as_int(current_total.get("input_tokens")),
-                    "output": cls._as_int(current_total.get("output_tokens")),
-                    "cache": cls._as_int(current_total.get("cached_input_tokens")),
-                    "reasoning": cls._as_int(
-                        current_total.get("reasoning_output_tokens")
-                    ),
-                    "total": cls._as_int(current_total.get("total_tokens")),
-                }
-                if normalized["total"] <= 0:
-                    normalized["total"] = normalized["input"] + normalized["output"]
-
-                if (
-                    previous_total is None
-                    or normalized["total"] < previous_total["total"]
-                ):
-                    delta = normalized
-                else:
-                    delta = {
-                        key: max(normalized[key] - previous_total[key], 0)
-                        for key in normalized
-                    }
-                previous_total = normalized
-
-                if delta["total"] <= 0:
-                    continue
+            events, file_limits = cls._file_events(
+                "codex", path, cls._codex_file_events
+            ) or ((), None)
+            if file_limits and (
+                latest_limits is None or file_limits[0] > latest_limits[0]
+            ):
+                latest_limits = file_limits
+            for (
+                timestamp,
+                input_tokens,
+                output_tokens,
+                cache_read,
+                reasoning_tokens,
+                total_tokens,
+                session_id,
+                project,
+                model,
+            ) in events:
                 if not cls._add_usage(
                     summary,
                     timestamp,
-                    input_tokens=delta["input"],
-                    output_tokens=delta["output"],
-                    cache_read=delta["cache"],
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cache_read=cache_read,
                     cache_write=0,
-                    reasoning_tokens=delta["reasoning"],
-                    total_tokens=delta["total"],
+                    reasoning_tokens=reasoning_tokens,
+                    total_tokens=total_tokens,
                 ):
                     continue
                 stats.add(
                     model=model,
                     project=project,
                     session=session_id or str(path),
-                    tokens=delta["total"],
+                    tokens=total_tokens,
                 )
 
         stats.apply(summary, cls._top_items)
@@ -1504,6 +1437,234 @@ class AIUsageService:
         if summary["first_activity"] is None or iso < summary["first_activity"]:
             summary["first_activity"] = iso
         return True
+
+    @classmethod
+    def read_logs(cls, days: int = 30) -> None:
+        """Reads the session logs once, so the first visit of the usage page does not wait for it."""
+        cutoff = datetime.now().astimezone() - timedelta(days=days)
+        claude_root = cls._data_root("CLAUDE_DATA_DIR", ".claude")
+        codex_root = cls._data_root("CODEX_DATA_DIR", ".codex")
+        for path in cls._recent_jsonl_files(claude_root / "projects", cutoff):
+            cls._file_events("claude", path, cls._claude_file_events)
+        for path in cls._recent_jsonl_files(codex_root / "sessions", cutoff):
+            cls._file_events("codex", path, cls._codex_file_events)
+
+    @classmethod
+    async def warm_up(cls, delay: float = 20.0) -> None:
+        """A while after the start, in the background."""
+        await asyncio.sleep(delay)
+        await asyncio.to_thread(cls.read_logs)  # unreadable files are skipped there
+
+    # ── What one log file adds up to, kept until the file changes ──
+    # The logs are large (gigabytes a week) and almost all of them are finished sessions, so each file is read
+    # once. A log that is still being written only grows at its end: only the new lines are read then.
+    # path → (mtime, size, result, reading state or None)
+    _file_cache: ClassVar[dict[tuple[str, str], tuple[int, int, Any, dict | None]]] = {}
+    _file_cache_max = 4000
+    _file_head_bytes = 256  # start of the file: tells "grew" from "written anew"
+    _file_state_seconds = 86400  # the reading state is only kept for logs still in use
+
+    @classmethod
+    def _file_events(cls, kind: str, path: Path, extract) -> Any:
+        """extract(path, state) reads the file from state["offset"] on, updates state and returns the result."""
+        try:
+            stat = path.stat()
+        except OSError:
+            return ()
+        key = (kind, str(path))
+        with cls._cache_lock:
+            cached = cls._file_cache.get(key)
+        if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+            return cached[2]
+        try:
+            with path.open("rb") as handle:
+                head = handle.read(cls._file_head_bytes)
+        except OSError:
+            return ()
+        state = cached[3] if cached else None
+        if (
+            state is None
+            or stat.st_size < state["offset"]
+            or state["head"] != head[: len(state["head"])]
+        ):
+            state = {"offset": 0, "head": head}
+        if len(state["head"]) < len(head):
+            state["head"] = head
+        value = extract(path, state)
+        if time.time() - stat.st_mtime > cls._file_state_seconds:
+            state = None
+        with cls._cache_lock:
+            cls._file_cache.pop(key, None)
+            while len(cls._file_cache) >= cls._file_cache_max:
+                cls._file_cache.pop(next(iter(cls._file_cache)))
+            cls._file_cache[key] = (stat.st_mtime_ns, stat.st_size, value, state)
+        return value
+
+    @staticmethod
+    def _matching_records(path: Path, needles: tuple[bytes, ...], state: dict):
+        """(position, record) of the complete lines after state["offset"] that contain one of `needles`.
+
+        Most lines are conversation text, tool output and images: they are skipped without being parsed. The
+        thread also steps aside regularly, so the rest of the server keeps answering while a large log is read.
+        state["offset"] moves past every complete line that was seen.
+        """
+        try:
+            with path.open("rb") as handle:
+                handle.seek(state["offset"])
+                position = state["offset"]
+                for number, line in enumerate(handle):
+                    if not line.endswith(b"\n"):
+                        break  # still being written: read with the next round
+                    start = position
+                    position += len(line)
+                    state["offset"] = position
+                    if number % 64 == 63:
+                        time.sleep(0)
+                    if not any(needle in line for needle in needles):
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        try:
+                            record = json.loads(line.decode("utf-8", "replace"))
+                        except ValueError:
+                            continue
+                    if isinstance(record, dict):
+                        yield start, record
+        except OSError:
+            return
+
+    @classmethod
+    def _claude_file_events(cls, path: Path, state: dict) -> tuple:
+        """(time, input, output, cache write, cache read, session, project, model) per answer in one log."""
+        fallback_time = cls._mtime(path)
+        # Claude Code writes one line per content block of a response, repeating the same usage.
+        # Without de-duplicating by (message.id, requestId) the tokens are counted nearly twice.
+        # Mid-stream lines can have a small output_tokens, so the largest value per message is kept.
+        entries: dict[Any, tuple] = state.setdefault("entries", {})
+        for position, record in cls._matching_records(path, (b'"usage"',), state):
+            message = record.get("message")
+            if not isinstance(message, dict) or message.get("role") != "assistant":
+                continue
+            usage = message.get("usage")
+            if not isinstance(usage, dict):
+                continue
+            message_id = message.get("id")
+            key: Any = (
+                (message_id, str(record.get("requestId") or ""))
+                if isinstance(message_id, str) and message_id
+                else position
+            )
+            output_tokens = cls._as_int(usage.get("output_tokens"))
+            previous = entries.get(key)
+            if previous is not None and output_tokens < previous[2]:
+                continue
+            session_id = record.get("sessionId") or record.get("session_id")
+            cwd = record.get("cwd")
+            model = message.get("model")
+            entries[key] = (
+                cls._parse_timestamp(record.get("timestamp"), fallback_time),
+                cls._as_int(usage.get("input_tokens")),
+                output_tokens,
+                cls._as_int(usage.get("cache_creation_input_tokens")),
+                cls._as_int(usage.get("cache_read_input_tokens")),
+                sys.intern(session_id)
+                if isinstance(session_id, str) and session_id
+                else None,
+                sys.intern(Path(cwd).name) if isinstance(cwd, str) and cwd else None,
+                sys.intern(model) if isinstance(model, str) else None,
+            )
+        return tuple(entry for entry in entries.values() if sum(entry[1:5]) > 0)
+
+    @classmethod
+    def _codex_file_events(cls, path: Path, state: dict) -> tuple:
+        """((time, input, output, cached, reasoning, total, session, project, model)…, newest rate limits)."""
+        fallback_time = cls._mtime(path)
+        previous_total: dict[str, int] | None = state.get("previous_total")
+        session_id: str | None = state.get("session_id")
+        project: str | None = state.get("project")
+        model: str | None = state.get("model")
+        latest_limits: tuple[datetime, dict[str, Any]] | None = state.get("limits")
+        events: list[tuple] = state.setdefault("events", [])
+        needles = (b'"token_count"', b'"session_meta"', b'"turn_context"')
+        for _position, record in cls._matching_records(path, needles, state):
+            payload = record.get("payload")
+            if not isinstance(payload, dict):
+                continue
+
+            record_type = record.get("type")
+            if record_type == "session_meta":
+                candidate = payload.get("id")
+                if isinstance(candidate, str) and candidate:
+                    session_id = sys.intern(candidate)
+                cwd = payload.get("cwd")
+                if isinstance(cwd, str) and cwd:
+                    project = sys.intern(Path(cwd).name)
+                continue
+            if record_type == "turn_context":
+                candidate = payload.get("model")
+                if isinstance(candidate, str) and candidate:
+                    model = sys.intern(candidate)
+                continue
+            if record_type != "event_msg" or payload.get("type") != "token_count":
+                continue
+
+            timestamp = cls._parse_timestamp(record.get("timestamp"), fallback_time)
+            rate_limits = payload.get("rate_limits")
+            if isinstance(rate_limits, dict) and (
+                latest_limits is None or timestamp > latest_limits[0]
+            ):
+                latest_limits = (timestamp, rate_limits)
+
+            info = payload.get("info")
+            if not isinstance(info, dict):
+                continue
+            current_total = info.get("total_token_usage")
+            if not isinstance(current_total, dict):
+                continue
+
+            normalized = {
+                "input": cls._as_int(current_total.get("input_tokens")),
+                "output": cls._as_int(current_total.get("output_tokens")),
+                "cache": cls._as_int(current_total.get("cached_input_tokens")),
+                "reasoning": cls._as_int(current_total.get("reasoning_output_tokens")),
+                "total": cls._as_int(current_total.get("total_tokens")),
+            }
+            if normalized["total"] <= 0:
+                normalized["total"] = normalized["input"] + normalized["output"]
+
+            if previous_total is None or normalized["total"] < previous_total["total"]:
+                delta = normalized
+            else:
+                delta = {
+                    key: max(normalized[key] - previous_total[key], 0)
+                    for key in normalized
+                }
+            previous_total = normalized
+
+            if delta["total"] <= 0:
+                continue
+            events.append(
+                (
+                    timestamp,
+                    delta["input"],
+                    delta["output"],
+                    delta["cache"],
+                    delta["reasoning"],
+                    delta["total"],
+                    session_id,
+                    project,
+                    model,
+                )
+            )
+        state.update(
+            previous_total=previous_total,
+            session_id=session_id,
+            project=project,
+            model=model,
+            limits=latest_limits,
+        )
+        return tuple(events), latest_limits
 
     @classmethod
     def _recent_jsonl_files(cls, root: Path, cutoff: datetime) -> list[Path]:

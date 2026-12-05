@@ -127,6 +127,8 @@
                             <div id="logList" class="chat-list"></div>
                             <!-- Queued · sending bubbles, agent status (working / needs answer) -->
                             <div id="chatPending" class="chat-list chat-pending"></div>
+                            <!-- Subagents at work now (background ones too): expand one to watch what it is doing -->
+                            <div id="chatAgents" class="chat-agents chat-list hidden" aria-label="{{ t('작업 중인 서브에이전트') }}"></div>
                             <div id="chatStatus" class="chat-status hidden" aria-live="polite"></div>
                         </div>
                         <!-- Chat search: across the whole conversation (including earlier records), only my prompts · the agent's final answers -->

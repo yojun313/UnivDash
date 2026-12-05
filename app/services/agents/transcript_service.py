@@ -1004,6 +1004,8 @@ class _Log:
         self.agent_names: dict[str, str] = {}
         # Claude subagent ID → its tool item (a notification may carry only the task ID, no tool-use ID)
         self.agent_tools: dict[str, dict] = {}
+        # Claude subagent IDs that were sent a further message (it can start one again after its report)
+        self.messaged: set[str] = set()
         # Notifications already handled: one is logged when it is queued and again when it is delivered
         self.notified: set[tuple[str, str, int]] = set()
         # Codex subagent path (/root/ground) → spawn_agent tool item
@@ -1061,6 +1063,8 @@ class _Log:
             summary = _clip(
                 f"{self.agent_names.get(to) or to} · {note}".strip(" ·"), MAX_SUMMARY
             )
+            if to:
+                self.messaged.add(to)
             resumed = self.agent_tools.get(to)
             if resumed is not None:
                 # A message to a finished background subagent starts it again; it reports once more later
@@ -1630,33 +1634,77 @@ def background_running(path: Path, agent: str, pane_pid: int = 0) -> int:
 
     The main agent can end its turn while subagents it started in the background carry on; it is woken up
     again when they report. Until then the window is not really finished.
+    """
+    return len(_live_subagents(path, agent, pane_pid, foreground=False))
+
+
+def _live_subagents(
+    path: Path, agent: str, pane_pid: int, foreground: bool
+) -> list[tuple[dict, Path | None]]:
+    """(tool item, its own log) of the subagents of this conversation that are at work now.
+
+    Background ones always; with `foreground` also those the main agent is waiting for in its current turn.
 
     A subagent counts only while there is evidence it is alive, so a missed end can never hold a window
     'working' for good: it was started by the agent process that is running now (Claude subagents live inside
     that process and die with it), and its own log was written recently.
     """
     if agent not in {"claude", "codex"}:
-        return 0
+        return []
     with _lock:
         log = _cached_log(path, agent)
-        running = [
-            (str(item.get("agent") or ""), item.get("ts") or "")
-            for item in log.items
-            if item.get("kind") == "tool" and item.get("running")
-        ]
+        calls = (
+            {id(item): call for call, item in log.by_call.items()} if foreground else {}
+        )
+        running: list[dict] = []
+        waiting: list[dict] = []
+        for item in log.items:
+            kind = item.get("kind")
+            if kind == "user":
+                waiting = []  # a later prompt: what the turn before it waited for was given up
+            elif kind == "tool" and item.get("running"):
+                running.append({**item, "background": True})
+            elif (
+                kind == "tool"
+                and item.get("agent") in log.messaged
+                and item.get("name") in SUBAGENT_TOOLS
+                and not item.get("error")
+                and item.get("output") != "stopped"
+            ):
+                # It reported, but it was sent a further message: a message that was waiting while it worked
+                # starts it again right after the report, and nothing in the main log says so. Its own log
+                # does (checked below): written recently and its last turn not ended.
+                running.append({**item, "background": True, "resumed": True})
+            elif (
+                foreground
+                and kind == "tool"
+                and item.get("name") in SUBAGENT_TOOLS
+                and item.get("output") is None
+            ):
+                waiting.append(
+                    {**item, "background": False, "call": calls.get(id(item), "")}
+                )
+        running += waiting
     if not running:
-        return 0
+        return []
     started = process_started(pane_pid, agent) if agent == "claude" else None
     if agent == "claude" and started is None:
-        return 0
+        return []
     now = time.time()
-    count = 0
-    for key, ts in running:
+    live: list[tuple[dict, Path | None]] = []
+    for item in running:
+        ts = item.get("ts") or ""
         launched = _epoch(ts)
         if started is not None and (launched is None or launched < started - 5):
             continue
+        key = str(item.get("agent") or "")
+        if not key and agent == "claude" and item.get("call"):
+            # a subagent the main agent is waiting for: its ID is only logged with its result, but the
+            # subagent's own record names the call that started it
+            key = _claude_agent_of_call(path, item["call"]) or ""
+            item["agent"] = key
         miss = (str(path), key)
-        if now - _sub_missing.get(miss, 0) < SUB_MISSING_RETRY:
+        if not key or now - _sub_missing.get(miss, 0) < SUB_MISSING_RETRY:
             sub = None
         else:
             sub = find_subagent_log(path, agent, key)
@@ -1666,6 +1714,8 @@ def background_running(path: Path, agent: str, pane_pid: int = 0) -> int:
                 if len(_sub_missing) > 500:
                     _sub_missing.clear()
                 _sub_missing[miss] = now
+        if item.get("resumed") and sub is None:
+            continue
         try:
             written = sub.stat().st_mtime if sub else (launched or 0)
         except OSError:
@@ -1674,8 +1724,93 @@ def background_running(path: Path, agent: str, pane_pid: int = 0) -> int:
             continue
         if sub is not None and _subagent_ended(sub, agent):
             continue
-        count += 1
-    return count
+        live.append((item, sub))
+    return live
+
+
+# (main log, tool call ID) → Claude subagent ID
+_call_agents: dict[tuple[str, str], str] = {}
+
+
+def _claude_agent_of_call(main: Path, call: str) -> str | None:
+    """ID of the Claude subagent that the tool call `call` of this conversation started."""
+    known = _call_agents.get((str(main), call))
+    if known:
+        return known
+    folder = main.with_suffix("") / "subagents"
+    if not _inside(folder, _data_root("CLAUDE_DATA_DIR", ".claude")):
+        return None
+    try:
+        metas = sorted(
+            folder.glob("agent-*.meta.json"),
+            key=lambda meta: meta.stat().st_mtime,
+            reverse=True,
+        )[:40]
+    except OSError:
+        return None
+    if len(_call_agents) > 2000:
+        _call_agents.clear()
+    for meta in metas:
+        try:
+            data = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        key = meta.name[len("agent-") : -len(".meta.json")]
+        if (
+            isinstance(data, dict)
+            and isinstance(data.get("toolUseId"), str)
+            and _AGENT_KEY.match(key)
+        ):
+            _call_agents[(str(main), data["toolUseId"])] = key
+    return _call_agents.get((str(main), call))
+
+
+RUNNING_MAX = 30
+
+
+def running_subagents(path: Path, agent: str, pane_pid: int = 0) -> list[dict]:
+    """The subagents at work now and what each one is doing (for the list under the chat).
+
+    [{agent, name, type, background, started, last: {kind, name, text} | None}], in the order they were started.
+    """
+    found = []
+    for item, sub in _live_subagents(path, agent, pane_pid, foreground=True)[
+        -RUNNING_MAX:
+    ]:
+        last = None
+        if sub is not None:
+            for entry in reversed(read(sub, agent, None, 4)["items"]):
+                kind = entry.get("kind")
+                if kind not in {"tool", "assistant"}:
+                    continue
+                text = entry.get("summary") if kind == "tool" else entry.get("text")
+                last = {
+                    "kind": kind,
+                    "name": (entry.get("name") or "") if kind == "tool" else "",
+                    "text": " ".join(str(text or "").split())[:200],
+                }
+                break
+        use = item.get("use")
+        found.append(
+            {
+                "agent": item.get("agent") or "",
+                "name": item.get("summary") or "",
+                "type": next(
+                    (
+                        pair[1]
+                        for pair in use or ()
+                        if isinstance(pair, list)
+                        and len(pair) == 2
+                        and pair[0] == "agent"
+                    ),
+                    "",
+                ),
+                "background": bool(item.get("background")),
+                "started": _epoch(item.get("ts") or ""),
+                "last": last,
+            }
+        )
+    return found
 
 
 SUB_MISSING_RETRY = 15.0

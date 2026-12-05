@@ -145,6 +145,11 @@ async def api_create_session(body: CreateSessionRequest):
 
 
 async def _resolve_log(pane: str):
+    path, agent, _pid = await _resolve_pane_log(pane)
+    return path, agent
+
+
+async def _resolve_pane_log(pane: str):
     """Session log file of the agent running in the pane (None if there is none) and the agent kind."""
     # Use a slightly stale list so we do not wait for the status check (a pane's pid · folder rarely change).
     # Query again if the pane is not in it
@@ -161,7 +166,7 @@ async def _resolve_log(pane: str):
     path = await asyncio.to_thread(
         transcript_service.find_log, pane_info.pid, agent, cwd
     )
-    return path, agent
+    return path, agent, pane_info.pid
 
 
 @router.get("/api/agent/model", dependencies=api_auth)
@@ -386,6 +391,23 @@ async def api_transcript_sub(
         return {"available": False, "total": 0, "start": 0, "items": []}
     data = await asyncio.to_thread(transcript_service.read, sub, kind, None, limit)
     return {"available": True, **data}
+
+
+@router.get("/api/transcript/agents", dependencies=api_auth)
+async def api_transcript_agents(pane: str):
+    """Subagents of the conversation in this pane that are at work now (background ones and those the main
+    agent is waiting for), with what each one is doing."""
+    try:
+        pane = await asyncio.to_thread(tmux_service.require_pane, pane)
+        path, kind, pid = await _resolve_pane_log(pane)
+    except (TmuxError, KeyError) as error:
+        _raise_for(error)
+    if not path:
+        return {"agents": []}
+    agents = await asyncio.to_thread(
+        transcript_service.running_subagents, path, kind, pid
+    )
+    return {"agents": agents}
 
 
 class RenameSessionRequest(BaseModel):

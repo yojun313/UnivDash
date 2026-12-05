@@ -4081,6 +4081,77 @@
       if (step) { pickSearchResult(search.index < 0 && Number(step.dataset.csStep) < 0 ? 0 : search.index + Number(step.dataset.csStep)); return; }
       if (event.target.closest('[data-cs-close]')) closeChatSearch();
     });
+    // ── Subagents at work now: a live list under the chat ──
+    // Background agents and those the main agent is waiting for. Expanding a row shows that agent's own
+    // conversation (the same live box as a subagent tool line in chat) and keeps it refreshed.
+    const chatAgents = $('#chatAgents');
+    const AGENTS_POLL_MS = 3000;
+    const agentsView = { pane: '', loading: false, shown: 0 };
+    const elapsedText = (started) => {
+      const s = Math.max(0, Math.floor(Date.now() / 1000 - started));
+      return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+    };
+    function agentDoing(agent) {
+      const last = agent.last;
+      if (!last) return t('시작하는 중');
+      return last.kind === 'tool' ? `${TOOL_LABELS[last.name] || last.name} ${last.text}`.trim() : last.text;
+    }
+    function renderAgents(pane, agents) {
+      if (pane !== state.paneId) return;
+      const stick = log.follow || logAtBottom();
+      if (agentsView.pane !== pane) { chatAgents.innerHTML = ''; agentsView.pane = pane; }
+      chatAgents.dataset.pane = pane;
+      agentsView.shown = agents.length;
+      chatAgents.classList.toggle('hidden', !agents.length);
+      if (!agents.length) { chatAgents.innerHTML = ''; if (stick) pinBottom(); return; }
+      let head = chatAgents.querySelector(':scope > .ca-head');
+      if (!head) { head = document.createElement('div'); head.className = 'ca-head'; chatAgents.prepend(head); }
+      head.textContent = t('서브에이전트 {count}개 작업 중', { count: agents.length });
+      const seen = new Set();
+      agents.forEach((agent, index) => {
+        const key = agent.agent || `#${index}`;
+        seen.add(key);
+        let row = [...chatAgents.querySelectorAll(':scope > details')].find((el) => el.dataset.ca === key);
+        if (!row) {
+          row = document.createElement('details');
+          row.className = 'msg-tool ca-item';
+          row.dataset.ca = key;
+          if (agent.agent) row.dataset.subAgent = agent.agent;
+          row.innerHTML = `<summary><i class="fas fa-robot text-slate-500 text-[11px]"></i><span class="tool-name"></span><span class="sub-badge run"></span><span class="tool-sum"></span><span class="ca-time"></span></summary>${agent.agent ? '<div class="sub-live"></div>' : ''}`;
+          chatAgents.appendChild(row);
+        }
+        row.querySelector('.tool-name').textContent = agent.name || agent.type || t('서브에이전트');
+        row.querySelector('.sub-badge').textContent = agent.background ? t('백그라운드') : t('작업 중');
+        const doing = agentDoing(agent);
+        const sum = row.querySelector('.tool-sum');
+        sum.textContent = doing;
+        sum.title = doing;
+        row.querySelector('.ca-time').textContent = agent.started ? elapsedText(agent.started) : '';
+      });
+      chatAgents.querySelectorAll(':scope > details').forEach((row) => { if (!seen.has(row.dataset.ca)) { clearTimeout(row._subTimer); row.remove(); } });
+      if (stick) pinBottom();
+    }
+    async function pollAgents() {
+      const pane = state.paneId;
+      const w = currentWindow();
+      if (!pane || !w || !agentOf(w) || modeFor(w) !== 'log') { chatAgents.classList.add('hidden'); chatAgents.innerHTML = ''; agentsView.shown = 0; return; }
+      if (agentsView.pane !== pane) { chatAgents.classList.add('hidden'); chatAgents.innerHTML = ''; agentsView.shown = 0; agentsView.pane = pane; }
+      if (agentsView.loading || document.visibilityState !== 'visible') return;
+      agentsView.loading = true;
+      try {
+        const data = await api('GET', `/api/transcript/agents?${new URLSearchParams({ pane })}`);
+        renderAgents(pane, Array.isArray(data.agents) ? data.agents : []);
+      } catch (error) { /* retry on the next cycle */ } finally { agentsView.loading = false; }
+    }
+    let agentsTick = 0;
+    setInterval(() => {
+      // every cycle while the agent works or agents are listed; otherwise a slow look is enough
+      const w = currentWindow();
+      agentsTick += 1;
+      if (agentsView.pane !== state.paneId || agentsView.shown || (w && (w.status === 'busy' || w.background)) || agentsTick % 5 === 0) pollAgents();
+    }, AGENTS_POLL_MS);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollAgents(); });
+
     async function pollLog() {
       if (log.pane !== state.paneId || !log.available || log.loading) return;
       const pane = state.paneId;
@@ -4571,7 +4642,7 @@
     // When the content size changes (new items · items drawn later · collapse/expand · status card), stick to the bottom only while following
     if ('ResizeObserver' in window) {
       const keepPinned = new ResizeObserver(() => { if (log.follow && modeFor(currentWindow()) === 'log') pinBottom(); });
-      [logList, $('#chatPending'), chatStatus].forEach((el) => el && keepPinned.observe(el));
+      [logList, $('#chatPending'), chatAgents, chatStatus].forEach((el) => el && keepPinned.observe(el));
     }
     logOlder.addEventListener('click', loadOlderLog);
     logList.addEventListener('click', async (event) => {
