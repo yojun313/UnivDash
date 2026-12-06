@@ -12,46 +12,15 @@ from dotenv import dotenv_values
 
 from app.i18n import _
 from app.services.git.git_service import GitService
-from app.services.server.ecosystem_service import child_env
+from app.services.server.ecosystem_service import (
+    PM2_APP_KEYS,
+    PROJECT_ENV_FILE,
+    child_env,
+)
 
 logger = logging.getLogger(__name__)
 
 COMMAND_TIMEOUT_SECONDS = 60
-PROJECT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
-# Variables pm2 injects into the app it manages (this dashboard itself) — they must not be carried over to other apps
-PM2_APP_KEYS = {
-    "pm_id",
-    "name",
-    "NODE_APP_INSTANCE",
-    "unique_id",
-    "instance_var",
-    "pm_cwd",
-    "pm_exec_path",
-    "pm_out_log_path",
-    "pm_err_log_path",
-    "pm_pid_path",
-    "pm_uptime",
-    "vizion",
-    "vizion_running",
-    "node_args",
-    "km_link",
-    "axm_actions",
-    "axm_monitor",
-    "axm_options",
-    "axm_dynamic",
-    "PM2_JSON_PROCESSING",
-    "status",
-    "restart_time",
-    "exec_interpreter",
-    "exec_mode",
-    "watch",
-    "ignore_watch",
-    "autorestart",
-    "namespace",
-    "version",
-    "created_at",
-    "unstable_restarts",
-}
 
 
 def update_env() -> dict[str, str]:

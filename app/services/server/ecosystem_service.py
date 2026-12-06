@@ -21,6 +21,8 @@ import threading
 import time
 from pathlib import Path
 
+from dotenv import dotenv_values
+
 from app.i18n import _
 
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -52,16 +54,74 @@ def ecosystem_path() -> Path:
     )
 
 
+# Variables pm2 injects into the app it manages (this dashboard itself) — they must not be carried over to other apps
+PM2_APP_KEYS = {
+    "pm_id",
+    "name",
+    "NODE_APP_INSTANCE",
+    "unique_id",
+    "instance_var",
+    "pm_cwd",
+    "pm_exec_path",
+    "pm_out_log_path",
+    "pm_err_log_path",
+    "pm_pid_path",
+    "pm_uptime",
+    "vizion",
+    "vizion_running",
+    "node_args",
+    "km_link",
+    "axm_actions",
+    "axm_monitor",
+    "axm_options",
+    "axm_dynamic",
+    "PM2_JSON_PROCESSING",
+    "status",
+    "restart_time",
+    "exec_interpreter",
+    "exec_mode",
+    "watch",
+    "ignore_watch",
+    "autorestart",
+    "namespace",
+    "version",
+    "created_at",
+    "unstable_restarts",
+}
+PROJECT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+DASH_ONLY_PREFIXES = ("UNIVDASH_", "EXPLORER_", "SESSION_", "ADMIN_", "PM2_ECOSYSTEM")
+DASH_ONLY_KEYS = {"SECRET_KEY", "ALLOWED_HOSTS", "APP_ENV"}
+
+
 def child_env() -> dict[str, str]:
     """Environment variables for launching node / pm2.
 
-    When this server runs under pm2 it inherits pm2's IPC channel variables (NODE_CHANNEL_FD etc.). Passed
-    on as is, the child node tries to open a file descriptor its process does not have as the IPC channel
-    and dies with abort(-6).
+    `pm2 start` gives a new app the environment of whoever ran it, and the app keeps it. So this is the
+    dashboard's environment without what belongs to the dashboard alone: the values of its .env (PORT · HOST ·
+    passwords · keys — an app that reads its own .env with python-dotenv does not override them, so it would
+    listen on the dashboard's port), its own settings, and the variables pm2 put in for managing the dashboard.
+
+    When this server runs under pm2 it also inherits pm2's IPC channel variables (NODE_CHANNEL_FD etc.). Passed
+    on as is, the child node tries to open a file descriptor its process does not have as the IPC channel and
+    dies with abort(-6).
     """
     env = dict(os.environ)
     for key in ("NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE", "NODE_UNIQUE_ID"):
         env.pop(key, None)
+    try:
+        project = dotenv_values(PROJECT_ENV_FILE)
+    except (OSError, ValueError):
+        project = {}
+    for key, value in project.items():
+        if value is not None and env.get(key) == value:
+            env.pop(key, None)
+    for key in list(env):
+        if (
+            key in PM2_APP_KEYS
+            or key in DASH_ONLY_KEYS
+            or key.startswith(DASH_ONLY_PREFIXES)
+        ):
+            env.pop(key, None)
     return env
 
 
