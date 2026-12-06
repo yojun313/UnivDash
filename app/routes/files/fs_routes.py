@@ -19,7 +19,13 @@ from starlette.requests import ClientDisconnect
 from app.i18n import _
 from app.routes.core.pages import render_page
 from app.services.core.auth_service import AuthService
-from app.services.files import fs_service, pdf_service, preview_service, upload_service
+from app.services.files import (
+    fs_service,
+    pdf_service,
+    preview_service,
+    tex_service,
+    upload_service,
+)
 from app.services.files.explorer_prefs import ExplorerPrefs, ExplorerPrefsStore
 from app.services.files.fs_service import FsError
 
@@ -202,6 +208,72 @@ async def pdf_search(
 ):
     try:
         return await pdf_service.search(path, q, case_sensitive)
+    except (FsError, OSError) as error:
+        _fail(error)
+
+
+# ── LaTeX (.tex): built on the server, shown as page images through the PDF routes above ──
+class TexRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+    force: bool = False
+
+
+@router.post("/api/fs/tex/build", dependencies=api_auth)
+async def tex_build(body: TexRequest):
+    """Builds the document the file belongs to and reports errors · warnings · the log, with the page list."""
+    try:
+        result = await tex_service.build(body.path, body.force)
+        result["info"] = await pdf_service.info(body.path) if result["pdf"] else None
+    except (FsError, OSError) as error:
+        _fail(error)
+    return result
+
+
+@router.get("/api/fs/tex/pdf", dependencies=api_auth)
+async def tex_pdf(path: str = Query(..., max_length=4096)):
+    try:
+        pdf, name = await asyncio.to_thread(tex_service.pdf_name, path)
+    except (FsError, OSError) as error:
+        _fail(error)
+    headers = {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+    }
+    return FileResponse(pdf, media_type="application/pdf", headers=headers)
+
+
+@router.post("/api/fs/tex/save", dependencies=api_auth)
+async def tex_save(body: TexRequest):
+    """Puts the built PDF next to the main file."""
+    try:
+        saved = await asyncio.to_thread(tex_service.save_pdf, body.path)
+    except (FsError, OSError) as error:
+        _fail(error)
+    logger.info("LaTeX PDF saved · %s", saved)
+    return {"path": saved}
+
+
+@router.get("/api/fs/tex/source", dependencies=api_auth)
+async def tex_to_source(
+    path: str = Query(..., max_length=4096),
+    page: int = Query(..., ge=1, le=pdf_service.MAX_PAGES),
+    x: float = Query(..., ge=0, le=20000),
+    y: float = Query(..., ge=0, le=20000),
+):
+    try:
+        return await tex_service.to_source(path, page, x, y)
+    except (FsError, OSError) as error:
+        _fail(error)
+
+
+@router.get("/api/fs/tex/page", dependencies=api_auth)
+async def tex_to_page(
+    path: str = Query(..., max_length=4096),
+    line: int = Query(..., ge=1, le=10_000_000),
+):
+    try:
+        return await tex_service.to_page(path, line)
     except (FsError, OSError) as error:
         _fail(error)
 

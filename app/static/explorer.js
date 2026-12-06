@@ -1920,6 +1920,7 @@
           <button type="button" data-act="autosave" class="exv-auto-btn hidden" title="${t('자동 저장 켜기 / 끄기')}" aria-label="${t('자동 저장')}"></button>
           <button type="button" data-act="save" class="exv-save-btn hidden" title="${t('저장 (Ctrl/⌘+S)')}" aria-label="${t('저장')}"><i class="fas fa-floppy-disk"></i><span>${t('저장')}</span></button>
           <button type="button" data-act="md" class="exv-md-toggle hidden" title="${t('미리보기 / 코드 전환')}" aria-label="${t('미리보기 / 코드 전환')}"><i class="fas fa-code"></i><span>${t('코드')}</span></button>
+          <button type="button" data-act="toc" class="term-tool exv-toc-btn hidden" title="${t('목차')}" aria-label="${t('목차')}" aria-expanded="false"><i class="fas fa-list-ul text-xs"></i></button>
           <button type="button" data-act="mdpdf" class="term-tool hidden" title="${t('PDF 로 저장 · 다운로드 (보이는 모습 그대로 · 모아찍기)')}" aria-label="${t('PDF 로 저장')}"><i class="fas fa-file-pdf text-xs"></i></button>
           <button type="button" data-act="wrap" class="term-tool" title="${t('줄바꿈')}" aria-label="${t('줄바꿈')}"><i class="fas fa-text-width text-xs"></i></button>
           ${options.onInsert ? `<button type="button" data-act="insert" class="term-tool" title="${t('프롬프트에 경로 넣기')}" aria-label="${t('프롬프트에 경로 넣기')}"><i class="fas fa-paper-plane text-xs"></i></button>` : ''}
@@ -1929,6 +1930,7 @@
         <div class="exv-tabs no-scrollbar" role="tablist" aria-label="${t('열린 파일')}"></div>
       </div>
       <div class="exv-body terminal"></div>
+      <nav class="exv-toc hidden" aria-label="${t('목차')}"><div class="exv-toc-rail" aria-hidden="true"></div><div class="exv-toc-list"></div></nav>
       <div class="exv-pageno hidden"></div>`;
     const $ = (sel) => container.querySelector(sel);
     const bodyEl = $('.exv-body');
@@ -2069,6 +2071,103 @@
       saveTabs();
       renderTabs();
     });
+
+    // ── Outline of a rendered document (Markdown · notebook): its headings, to jump to a section ──
+    // Wide viewer with a mouse: a rail of short bars on the right edge that opens into the list under the pointer.
+    // The header button keeps the list open (the only way on a touch screen).
+    const tocEl = $('.exv-toc');
+    const tocRail = $('.exv-toc-rail');
+    const tocList = $('.exv-toc-list');
+    const tocBtn = $('.exv-toc-btn');
+    const TOC_RAIL_MIN = 720;   // narrower than this the rail would sit on the text
+    const TOC_MAX = 400;
+    let tocHeads = [];
+    let tocOpen = store.get('md-toc', false);
+    let tocActive = -1;
+    let tocFrame = 0;
+    const tocNarrow = () => bodyEl.clientWidth < TOC_RAIL_MIN;
+    function placeToc() {
+      if (!tocHeads.length) return;
+      tocEl.style.top = `${bodyEl.offsetTop + 10}px`;
+      tocEl.style.maxHeight = `${Math.max(120, bodyEl.clientHeight - 20)}px`;
+      tocEl.classList.toggle('no-rail', coarse || tocNarrow());
+    }
+    function paintToc() {
+      tocEl.classList.toggle('open', tocOpen);
+      tocBtn.classList.toggle('active', tocOpen);
+      tocBtn.setAttribute('aria-expanded', String(tocOpen));
+    }
+    function markToc() {
+      tocFrame = 0;
+      if (!tocHeads.length) return;
+      const line = bodyEl.getBoundingClientRect().top + 48;
+      let index = 0;
+      for (let i = 0; i < tocHeads.length; i += 1) {
+        if (tocHeads[i].getBoundingClientRect().top <= line) index = i; else break;
+      }
+      if (bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 2 && bodyEl.scrollTop > 0) {
+        // at the very end the last sections can never reach the top: the last one in view is the current one
+        const bottom = bodyEl.getBoundingClientRect().bottom;
+        for (let i = index + 1; i < tocHeads.length; i += 1) if (tocHeads[i].getBoundingClientRect().top < bottom) index = i;
+      }
+      if (index === tocActive) return;
+      tocActive = index;
+      for (const holder of [tocRail, tocList]) {
+        holder.querySelector('.current')?.classList.remove('current');
+        holder.children[index]?.classList.add('current');
+      }
+      const item = tocList.children[index];
+      if (item && tocList.clientHeight) {   // keep the current section in view inside the list
+        if (item.offsetTop < tocList.scrollTop) tocList.scrollTop = item.offsetTop - 8;
+        else if (item.offsetTop + item.offsetHeight > tocList.scrollTop + tocList.clientHeight) tocList.scrollTop = item.offsetTop + item.offsetHeight - tocList.clientHeight + 8;
+      }
+    }
+    function buildToc() {
+      const heads = [...bodyEl.querySelectorAll('.exv-rich :is(h1, h2, h3, h4, h5, h6)')]
+        .filter((h) => h.textContent.trim()).slice(0, TOC_MAX);
+      const same = heads.length === tocHeads.length && heads.every((h, i) => h === tocHeads[i]);
+      if (same) return;
+      tocHeads = heads.length > 1 ? heads : [];
+      tocActive = -1;
+      const has = tocHeads.length > 0;
+      tocEl.classList.toggle('hidden', !has);
+      tocBtn.classList.toggle('hidden', !has);
+      tocRail.textContent = '';
+      tocList.textContent = '';
+      if (!has) return;
+      const levels = tocHeads.map((h) => Number(h.tagName[1]));
+      const top = Math.min(...levels);
+      tocHeads.forEach((head, i) => {
+        const depth = Math.min(levels[i] - top, 4);
+        const bar = document.createElement('span');
+        bar.style.width = `${16 - depth * 3}px`;
+        tocRail.appendChild(bar);
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.dataset.toc = String(i);
+        item.style.paddingLeft = `${10 + depth * 12}px`;
+        item.textContent = head.textContent.trim().replace(/\s+/g, ' ').slice(0, 200);
+        if (!depth) item.classList.add('top');
+        tocList.appendChild(item);
+      });
+      placeToc();
+      paintToc();
+      markToc();
+    }
+    new MutationObserver(buildToc).observe(bodyEl, { childList: true });
+    new ResizeObserver(placeToc).observe(bodyEl);
+    bodyEl.addEventListener('scroll', () => { if (tocHeads.length && !tocFrame) tocFrame = requestAnimationFrame(markToc); }, { passive: true });
+    tocList.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-toc]');
+      const head = item && tocHeads[Number(item.dataset.toc)];
+      if (!head || !head.isConnected) return;
+      const top = bodyEl.scrollTop + head.getBoundingClientRect().top - bodyEl.getBoundingClientRect().top - 12;
+      bodyEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      if (tocEl.classList.contains('no-rail') && tocNarrow()) { tocOpen = false; paintToc(); }   // on a narrow screen the list covers the text
+      else if (!tocOpen) item.blur();
+    });
+
+    bodyEl.addEventListener('dblclick', (event) => { if (event.target.closest('.exv-pdf-page')) texFromPage(event); });
 
     // ── Save the scroll position (per tab) ──
     let scrollTimer = null;
@@ -2329,8 +2428,9 @@
     // Text that can be shown rendered (rendered by default, switchable to code): Markdown · Jupyter · CSV
     const isHtml = (entry) => ['html', 'htm', 'xhtml'].includes((entry?.ext || '').toLowerCase());
     const htmlRenderable = (entry) => isHtml(entry) && !!(window.DOMPurify && window.CSSStyleSheet && document.adoptedStyleSheets);
-    const splitable = (entry) => isMarkdown(entry) || htmlRenderable(entry);   // files that use the live preview on the right while editing
-    const renderable = (entry) => isMarkdown(entry) || isHtml(entry) || ['ipynb', 'csv', 'tsv'].includes((entry?.ext || '').toLowerCase());
+    const isTex = (entry) => ['tex', 'ltx'].includes((entry?.ext || '').toLowerCase());
+    const splitable = (entry) => isMarkdown(entry) || htmlRenderable(entry) || isTex(entry);   // files that use the live preview on the right while editing
+    const renderable = (entry) => isMarkdown(entry) || isHtml(entry) || isTex(entry) || ['ipynb', 'csv', 'tsv'].includes((entry?.ext || '').toLowerCase());
     function renderRich(file, entry) {
       const ext = (entry.ext || '').toLowerCase();
       if (isMarkdown(entry)) return renderMarkdown(file, entry);
@@ -2369,13 +2469,268 @@
       });
       return !!notebookCtl;
     }
+    // ── LaTeX (.tex): built on the server like Overleaf, shown as the pages of the PDF ──
+    // Viewing: the pages take the place of the code (the preview / code button switches). Editing: the editor on the
+    // left and the pages on the right; they are built again after every save (auto save makes that continuous).
+    // A double click on a page goes to its source line, and the sync button shows where the cursor's line is on the pages.
+    let texState = null;      // { path, result } of the build shown now
+    let texSeq = 0;
+    let texBusy = false;
+    let texAgain = null;      // a build asked for while one was running
+    let texIssuesOpen = false;
+    const texResult = () => (texState && current && texState.path === current.path ? texState.result : null);
+    function texBarHtml(result, { pane = false, busy = false } = {}) {
+      const errors = result?.errors?.length || 0;
+      const warnings = result?.warnings?.length || 0;
+      let status;
+      if (busy) status = `<i class="fas fa-circle-notch fa-spin"></i> ${t('컴파일하는 중…')}`;
+      else if (!result) status = '';
+      else if (result.failed) status = escapeHtml(result.failed);
+      else {
+        const parts = [result.engine, result.info ? t('{pages}쪽', { pages: result.info.pages }) : '', result.cached ? '' : t('{seconds}초', { seconds: result.seconds })];
+        if (current && result.root !== current.path) parts.unshift(t('주 파일 {name}', { name: basename(result.root) }));
+        status = escapeHtml(parts.filter(Boolean).join(' · '));
+        if (result.stale) status = `${escapeHtml(t('PDF 를 만들지 못해 이전 결과를 보여 줍니다'))} · ${status}`;
+        else if (!result.pdf) status = `${escapeHtml(t('PDF 를 만들지 못했습니다'))} · ${status}`;
+      }
+      const open = !busy && result && (texIssuesOpen || (errors && !result.pdf));
+      const issue = (item, kind) => {
+        const file = item.file || result.root;
+        const where = item.line ? `${basename(file)}:${item.line}` : '';
+        return `<button type="button" class="exv-tex-issue ${kind}" data-tex-file="${escapeHtml(file)}" data-tex-line="${item.line || 0}"><i class="fas ${kind === 'err' ? 'fa-circle-xmark' : 'fa-triangle-exclamation'}"></i><span>${escapeHtml(item.text)}</span>${where ? `<em>${escapeHtml(where)}</em>` : ''}</button>`;
+      };
+      return `<div class="exv-tex-bar ${pane ? 'pane' : ''}">
+        <button type="button" data-act="tex-build" class="exv-tex-run" title="${t('다시 컴파일 (Ctrl/⌘+Enter)')}" ${busy ? 'disabled' : ''}><i class="fas fa-play"></i><span>${t('컴파일')}</span></button>
+        <span class="exv-tex-status">${status}</span>
+        ${errors ? `<button type="button" data-act="tex-issues" class="exv-tex-count err">${t('오류 {count}', { count: errors })}</button>` : ''}
+        ${warnings ? `<button type="button" data-act="tex-issues" class="exv-tex-count warn">${t('경고 {count}', { count: warnings })}</button>` : ''}
+        ${result && !errors && !warnings && result.log ? `<button type="button" data-act="tex-issues" class="exv-tex-count" title="${t('로그')}"><i class="fas fa-receipt"></i></button>` : ''}
+        ${pane ? `<button type="button" data-act="tex-sync" class="exv-tex-tool" title="${t('커서가 있는 줄을 PDF 에서 보기')}" aria-label="${t('커서가 있는 줄을 PDF 에서 보기')}"><i class="fas fa-location-crosshairs"></i></button>
+        <button type="button" data-act="tex-pdf" class="exv-tex-tool" title="${t('PDF 로 저장')}" aria-label="${t('PDF 로 저장')}"><i class="fas fa-file-pdf"></i></button>` : ''}
+      </div>
+      <div class="exv-tex-issues ${open ? '' : 'hidden'}">${result && !busy ? `${(result.errors || []).map((item) => issue(item, 'err')).join('')}${(result.warnings || []).map((item) => issue(item, 'warn')).join('')}
+        <details class="exv-tex-log"><summary>${t('전체 로그')}</summary><pre>${escapeHtml(result.log || '')}</pre></details>` : ''}</div>`;
+    }
+    async function texBuild(path, force = false) {
+      try {
+        return await api('/api/fs/tex/build', { method: 'POST', body: { path, force } });
+      } catch (error) {
+        return { failed: error.message, errors: [], warnings: [], log: '', pdf: false, info: null, root: path };
+      }
+    }
+    // Viewing: the pages replace the code, with the build bar above them
+    function renderTexView(file, entry, { force = false } = {}) {
+      const seq = ++texSeq;
+      const path = entry.path;
+      const shown = texResult();
+      const top = bodyEl.scrollTop;
+      if (shown?.info && bodyEl.querySelector('.exv-pdf')) {          // keep the pages while the new ones are built
+        bodyEl.querySelector('.exv-tex-issues')?.remove();
+        const bar = bodyEl.querySelector('.exv-tex-bar');
+        if (bar) bar.outerHTML = texBarHtml(shown, { busy: true });
+      } else {
+        bodyEl.innerHTML = `${metaHtml(file)}${texBarHtml(null, { busy: true })}`;
+      }
+      $('[data-act="mdpdf"]').classList.remove('hidden');
+      texBuild(path, force).then((result) => {
+        if (seq !== texSeq || current?.path !== path || editing || !mdRendered) return;
+        texState = { path, result };
+        if (result.info) {
+          $('.exv-zoom').classList.remove('hidden');
+          renderPdf(entry, result.info);
+          bodyEl.scrollTop = top;
+        } else {
+          pdfInfo = null;
+          $('.exv-zoom').classList.add('hidden');
+          bodyEl.innerHTML = `${metaHtml(file)}${texBarHtml(result)}`;
+        }
+      });
+    }
+    // Editing: the pages in the pane on the right, as wide as the pane
+    function texPagesHtml(path, info, width) {
+      const pixels = Math.min(3200, Math.round(Math.max(300, width) * Math.min(window.devicePixelRatio || 1, 2)));
+      return Array.from({ length: info.pages }, (_, i) => {
+        const [w, h] = info.sizes[i] || info.sizes[0];
+        return `<div class="exv-pdf-page exv-tex-page" data-page="${i + 1}" style="aspect-ratio:${w} / ${h}"><img src="${pdfSrc(path, info, i + 1, pixels)}" alt="${t('{n} 페이지', { n: i + 1 })}" loading="lazy" decoding="async"></div>`;
+      }).join('');
+    }
+    function renderTexPane(result, { busy = false } = {}) {
+      const pane = bodyEl.querySelector('.exv-live');
+      if (!pane || !current) return;
+      const top = pane.scrollTop;
+      const pages = pane.querySelector('.exv-tex-pages');
+      const head = texBarHtml(result, { pane: true, busy });
+      const keep = pages && (busy || !result?.info || pages.dataset.version === result.info.version);
+      if (keep) {
+        pane.querySelector('.exv-tex-head').innerHTML = head;
+      } else {
+        const body = result?.info ? texPagesHtml(current.path, result.info, pane.clientWidth - 24)
+          : busy ? '' : `<div class="exv-note">${t('아직 만들어진 PDF 가 없습니다.')}</div>`;
+        pane.innerHTML = `<div class="exv-tex-head">${head}</div><div class="exv-tex-pages" data-version="${result?.info?.version || ''}">${body}</div>`;
+      }
+      pane.classList.add('exv-tex-live');
+      pane.scrollTop = top;
+    }
+    async function texPaneBuild({ force = false, sync = false } = {}) {
+      if (!current || !isTex(current) || !bodyEl.querySelector('.exv-live')) return;
+      if (texBusy) { texAgain = { force: force || !!texAgain?.force, sync: sync || !!texAgain?.sync }; return; }
+      const path = current.path;
+      const seq = ++texSeq;
+      texBusy = true;
+      renderTexPane(texResult(), { busy: true });
+      const result = await texBuild(path, force);
+      texBusy = false;
+      if (seq === texSeq && current?.path === path && editing) {
+        texState = { path, result };
+        renderTexPane(result);
+        if (sync && result.info) texSyncToPage();
+      }
+      if (texAgain) { const next = texAgain; texAgain = null; texPaneBuild(next); }
+    }
+    // Save what is typed, then build (the compile button · Ctrl/⌘+Enter)
+    async function texCompile({ force = false } = {}) {
+      if (!current || !isTex(current)) return;
+      if (!editing) { if (lastFile) renderTexView(lastFile, current, { force: true }); return; }
+      if (hasDraft(current.path) && !(await save(false, { auto: true }))) { toast(t('저장하지 못해 컴파일하지 않았습니다.'), 'error'); return; }
+      if (!bodyEl.querySelector('.exv-live')) { mdSplit = true; store.set('md-split', mdSplit); rerenderEditor(); return; }
+      texPaneBuild({ force, sync: true });
+    }
+    function texGoto(file, line) {
+      if (!line || !current) return;
+      if (file && file !== current.path) { openLocal(`${file}:${line}`); return; }
+      if (!editing) {
+        if (!lastFile || !editable(lastFile)) return;
+        enterEdit();
+      }
+      requestAnimationFrame(() => { gotoLine(line); placeCaretLine({ flash: true }); });
+    }
+    // A double click on a page → the source line that made that spot
+    async function texFromPage(event) {
+      const page = event.target.closest('.exv-pdf-page');
+      const result = texResult();
+      if (!page || !result?.info || !current || !isTex(current)) return;
+      const number = Number(page.dataset.page);
+      const [w, h] = result.info.sizes[number - 1] || result.info.sizes[0];
+      const box = page.getBoundingClientRect();
+      const x = ((event.clientX - box.left) / box.width) * w;
+      const y = ((event.clientY - box.top) / box.height) * h;
+      event.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      try {
+        const found = await api(`/api/fs/tex/source?path=${encodeURIComponent(current.path)}&page=${number}&x=${x.toFixed(1)}&y=${y.toFixed(1)}`);
+        texGoto(found.file, found.line);
+      } catch (error) { toast(error.message, 'error'); }
+    }
+    // The line of the cursor → that place on the pages (scrolled into view and marked for a moment)
+    async function texSyncToPage() {
+      const pane = bodyEl.querySelector('.exv-live');
+      const result = texResult();
+      if (!pane || !editorEl || !result?.info || !current) return;
+      const line = editorEl.value.slice(0, editorEl.selectionStart).split('\n').length;
+      let spot;
+      try { spot = await api(`/api/fs/tex/page?path=${encodeURIComponent(current.path)}&line=${line}`); } catch (error) { toast(error.message, 'error'); return; }
+      const page = pane.querySelector(`.exv-tex-page[data-page="${spot.page}"]`);
+      if (!page) return;
+      const [w, h] = result.info.sizes[spot.page - 1] || result.info.sizes[0];
+      pane.querySelectorAll('.exv-tex-mark').forEach((el) => el.remove());
+      const mark = document.createElement('div');
+      mark.className = 'exv-tex-mark';
+      Object.assign(mark.style, { left: `${(spot.x / w) * 100}%`, top: `${(spot.y / h) * 100}%`, width: `${(spot.width / w) * 100}%`, height: `${(Math.max(spot.height, 8) / h) * 100}%` });
+      mark.addEventListener('animationend', () => mark.remove());
+      page.appendChild(mark);
+      const target = page.offsetTop + (spot.y / h) * page.offsetHeight - pane.clientHeight / 3;
+      pane.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+    }
+    // The built PDF: download it, or put it next to the main file
+    async function texPdfSheet() {
+      if (!current || !isTex(current)) return;
+      const path = current.path;
+      if (editing && hasDraft(path)) await save(false, { auto: true });
+      const result = await texBuild(path);
+      if (current?.path !== path) return;
+      if (!result.pdf) { toast(result.failed || t('PDF 를 만들지 못했습니다. 오류를 먼저 고쳐 주십시오.'), 'error'); return; }
+      const name = `${basename(result.root).replace(/\.[^.]+$/, '')}.pdf`;
+      ui().actionSheet({
+        title: t('PDF 로 저장'), subtitle: result.errors.length ? t('오류가 {count}개 있는 채로 만들어진 PDF 입니다.', { count: result.errors.length }) : name,
+        actions: [
+          { icon: 'fa-download', label: t('다운로드'), desc: name, onClick: () => {
+            const a = document.createElement('a');
+            a.href = `/api/fs/tex/pdf?path=${encodeURIComponent(path)}`;
+            a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+          } },
+          { icon: 'fa-floppy-disk', label: t('같은 폴더에 저장'), desc: t('{name} (이미 있으면 바꿉니다)', { name: shortHome(`${dirname(result.root)}/${name}`) }), onClick: async () => {
+            try {
+              const saved = await api('/api/fs/tex/save', { method: 'POST', body: { path } });
+              toast(t('{name} 저장했습니다.', { name: shortHome(saved.path) }), 'success');
+            } catch (error) { toast(error.message, 'error'); }
+          } },
+        ],
+      });
+    }
+    // Typing help for LaTeX. Returns true when the key was handled.
+    function texKey(event) {
+      if (event.isComposing) return false;
+      const mod = event.ctrlKey || event.metaKey;
+      const { selectionStart: start, selectionEnd: end, value } = editorEl;
+      const changed = () => editorEl.dispatchEvent(new Event('input'));
+      if (mod && event.key === 'Enter') { texCompile(); return true; }
+      if (mod && !event.shiftKey && !event.altKey && ['b', 'i'].includes(event.key.toLowerCase())) {
+        const command = event.key.toLowerCase() === 'b' ? '\\textbf{' : '\\textit{';
+        editorEl.setRangeText(`${command}${value.slice(start, end)}}`, start, end, 'select');
+        editorEl.setSelectionRange(start + command.length, end + command.length);
+        changed();
+        return true;
+      }
+      if (mod && event.key === '/') {           // comment · uncomment the selected lines
+        const from = value.lastIndexOf('\n', start - 1) + 1;
+        const to = value.indexOf('\n', end) < 0 ? value.length : value.indexOf('\n', end);
+        const lines = value.slice(from, to).split('\n');
+        const all = lines.every((line) => !line.trim() || /^\s*%/.test(line));
+        const next = lines.map((line) => (all ? line.replace(/^(\s*)% ?/, '$1') : line.trim() ? line.replace(/^(\s*)/, '$1% ') : line)).join('\n');
+        editorEl.setRangeText(next, from, to, 'select');
+        changed();
+        return true;
+      }
+      if (event.key === 'Enter' && !mod && !event.altKey && !event.shiftKey && start === end) {
+        const from = value.lastIndexOf('\n', start - 1) + 1;
+        const before = value.slice(from, start);
+        const indent = before.match(/^[ \t]*/)[0];
+        const rest = value.slice(start, value.indexOf('\n', start) < 0 ? value.length : value.indexOf('\n', start));
+        const begin = before.match(/\\begin\{([^{}]+)\}(?:\[[^\]]*\]|\{[^{}]*\})*\s*$/);
+        if (begin && !rest.trim()) {
+          const env = begin[1];
+          const count = (text) => value.split(text).length - 1;
+          const unit = indentUnit(value);
+          if (count(`\\begin{${env}}`) > count(`\\end{${env}}`)) {   // not closed yet: close it and put the cursor inside
+            const inner = `\n${indent}${env === 'document' ? '' : unit}`;
+            editorEl.setRangeText(`${inner}\n${indent}\\end{${env}}`, start, end, 'end');
+            editorEl.setSelectionRange(start + inner.length, start + inner.length);
+            changed();
+            return true;
+          }
+          editorEl.setRangeText(`\n${indent}${unit}`, start, end, 'end');
+          changed();
+          return true;
+        }
+        if (indent) {                             // the next line keeps the indent
+          editorEl.setRangeText(`\n${indent}`, start, end, 'end');
+          changed();
+          return true;
+        }
+      }
+      return false;
+    }
     function renderText(file, entry) {
       dropNotebook();
+      pdfInfo = null;
       const rich = renderable(entry);
       const toggle = $('.exv-md-toggle');
       toggle.classList.toggle('hidden', !rich);
       toggle.innerHTML = mdRendered ? `<i class="fas fa-code"></i><span>${t('코드')}</span>` : `<i class="fas fa-book-open"></i><span>${t('미리보기')}</span>`;
       $('[data-act="wrap"]').classList.toggle('hidden', rich && mdRendered);
+      if (rich && mdRendered && isTex(entry)) { renderTexView(file, entry); return; }
+      texSeq += 1;
       if (rich && mdRendered && mountNotebook(file, entry)) {
         $('.exv-zoom').classList.add('hidden');
         $('[data-act="mdpdf"]').classList.remove('hidden');
@@ -2542,7 +2897,8 @@
         const [w, h] = info.sizes[i] || info.sizes[0];
         return `<div class="exv-pdf-page" data-page="${i + 1}" style="width:${cssWidth}px;aspect-ratio:${w} / ${h}"><img src="${pdfSrc(entry.path, info, i + 1, pixels)}" alt="${t('{n} 페이지', { n: i + 1 })}" loading="lazy" decoding="async"></div>`;
       }).join('');
-      bodyEl.innerHTML = `${metaHtml(info, t(' · {pages}쪽', { pages: info.pages }))}<div class="exv-pdf">${pages}</div>`;
+      const tex = isTex(entry) && texState?.path === entry.path ? texBarHtml(texState.result) : '';
+      bodyEl.innerHTML = `${metaHtml(info, t(' · {pages}쪽', { pages: info.pages }))}${tex}<div class="exv-pdf">${pages}</div>`;
     }
     // On zoom the pages are not rebuilt, only their width changes. The new-resolution image is swapped in after it has fully loaded, so nothing flickers.
     function resizePdf(zoom) {
@@ -2861,6 +3217,7 @@
       previewTimer = null;
       const pane = bodyEl.querySelector('.exv-live');
       if (!pane || !editorEl || !current) return;
+      if (isTex(current)) return;   // built on the server after a save, not while typing
       if (htmlRenderable(current)) {
         const text = editorEl.value;
         if (text === previewHtml) return;
@@ -2889,6 +3246,7 @@
     let cursorFrame = 0;
     let cursorLine = -1;
     function markPreviewCursor(rendered = false) {
+      if (current && isTex(current)) return;
       cancelAnimationFrame(cursorFrame);
       cursorFrame = requestAnimationFrame(() => {
         const pane = bodyEl.querySelector('.exv-live');
@@ -3000,7 +3358,7 @@
     }
     function syncPreviewScroll(reset = false) {
       const pane = bodyEl.querySelector('.exv-live');
-      if (!pane || !editorEl) return;
+      if (!pane || !editorEl || (current && isTex(current))) return;
       const top = editorEl.scrollTop;
       const max = editorEl.scrollHeight - editorEl.clientHeight;
       const paneMax = pane.scrollHeight - pane.clientHeight;
@@ -3129,6 +3487,8 @@
       const lines = text.split('\n').length;
       const editorHtml = `<div class="exv-editor ${wrap ? 'wrap' : ''}"><pre class="exv-gutter" aria-hidden="true"></pre><textarea class="exv-textarea" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="${wrap ? 'soft' : 'off'}" aria-label="${t('{name} 편집', { name: escapeHtml(current.name) })}"></textarea></div>`;
       const live = livePreview();
+      const tex = isTex(current);
+      pdfInfo = null;
       $('.exv-zoom').classList.add('hidden');
       bodyEl.innerHTML = metaHtml(lastFile, t(' · 편집 중')) + (live
         ? `<div class="exv-split">${editorHtml}<div class="exv-split-bar" role="separator" aria-orientation="vertical" title="${t('끌어서 크기 조절 · 두 번 눌러 반반')}"></div><div class="exv-live" aria-label="${t('미리보기')}"></div></div>`
@@ -3150,7 +3510,8 @@
         bindSplitter();
         updatePreview();
         ['focus', 'click', 'keyup'].forEach((type) => editorEl.addEventListener(type, () => markPreviewCursor()));
-        bodyEl.querySelector('.exv-live').addEventListener('click', jumpFromPreview);
+        if (tex) texPaneBuild();
+        else bodyEl.querySelector('.exv-live').addEventListener('click', jumpFromPreview);
       }
       const gutter = bodyEl.querySelector('.exv-gutter');
       let lineCount = 0;
@@ -3178,6 +3539,7 @@
       }, { passive: true });
       editorEl.addEventListener('keydown', (event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return; }
+        if (tex && texKey(event)) { event.preventDefault(); return; }
         if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
           event.preventDefault();
           const unit = indentUnit(lastFile.content);
@@ -3269,6 +3631,7 @@
             ? t('{size} · 자동 저장됨 {time}', { size: formatSize(lastFile.size), time })
             : t('{size} · 저장함 {time}', { size: formatSize(lastFile.size), time });
           if (editorEl && editorEl.value !== text) scheduleAutoSave();
+          else if (isTex(current) && bodyEl.querySelector('.exv-live')) texPaneBuild();   // the saved source is built again
         }
         renderTabs();
         setEditButtons();
@@ -3477,6 +3840,8 @@
         openLocal(link.dataset.exOpen);
         return;
       }
+      const issue = event.target.closest('[data-tex-file]');
+      if (issue) { texGoto(issue.dataset.texFile, Number(issue.dataset.texLine)); return; }
       const button = event.target.closest('[data-act]');
       if (!button) return;
       const act = button.dataset.act;
@@ -3498,6 +3863,14 @@
       else if (act === 'conflict-reload') { conflictPath = null; clearDraft(current.path); viewOf(current.path).edit = true; show(current); }
       else if (act === 'done') exitEdit();
       else if (act === 'revert') revert();
+      else if (act === 'mdpdf' && current && isTex(current)) texPdfSheet();
+      else if (act === 'tex-pdf') texPdfSheet();
+      else if (act === 'tex-build') texCompile({ force: true });
+      else if (act === 'tex-sync') texSyncToPage();
+      else if (act === 'tex-issues') {
+        const list = button.closest('.exv-tex-bar')?.nextElementSibling;
+        if (list?.classList.contains('exv-tex-issues')) texIssuesOpen = !list.classList.toggle('hidden');
+      }
       else if (act === 'mdpdf' && current) mdPdfDialog(current, { zoomable: !!lastFile && !isHtml(current) });
       else if (act === 'zoom-in') setZoom(1);
       else if (act === 'zoom-out') setZoom(-1);
@@ -3505,6 +3878,13 @@
         mdSplit = !mdSplit;
         store.set('md-split', mdSplit);
         rerenderEditor();
+      } else if (act === 'toc') {
+        tocOpen = !tocOpen;
+        if (!tocNarrow()) store.set('md-toc', tocOpen);   // on a narrow screen it is opened for one jump, not kept
+        placeToc();
+        paintToc();
+        tocActive = -1;
+        markToc();
       } else if (act === 'md') {
         mdRendered = !mdRendered;
         store.set('md-rendered', mdRendered);

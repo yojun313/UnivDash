@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from app.i18n import _
-from app.services.files import preview_service
+from app.services.files import preview_service, tex_service
 from app.services.files.fs_service import FsError, resolve
 
 MAX_PAGES = 2000
@@ -150,6 +150,8 @@ async def _pdf(path: str) -> Path:
     file = resolve(path)
     if file.is_file() and file.suffix.lower() == ".pdf":
         return file
+    if file.is_file() and tex_service.is_tex(file):
+        return await asyncio.to_thread(tex_service.pdf_of, file)  # the last build
     if file.is_file() and preview_service.kind(file) == "office":
         return await preview_service.office_pdf(path)
     raise FsError(_("PDF 로 볼 수 있는 파일이 아닙니다."))
