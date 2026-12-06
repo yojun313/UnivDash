@@ -65,5 +65,13 @@
  "시작하는 중": "Starting",
  "서브에이전트 {count}개 작업 중": "Subagents at work: {count}",
  "백그라운드": "Background",
- "작업 중인 서브에이전트": "Subagents at work"
+ "작업 중인 서브에이전트": "Subagents at work",
+ "휴지통": "Trash",
+ "휴지통 비우기": "Empty trash",
+ "휴지통이 비어 있습니다.": "The trash is empty.",
+ "휴지통의 {count}개 항목을 완전히 지웁니다.": "Items in the trash that will be removed for good: {count}",
+ "지운 뒤에는 되살릴 수 없습니다.": "They cannot be brought back afterwards.",
+ "{removed}개를 지웠고 {failed}개는 지우지 못했습니다.": "Removed: {removed}. Could not be removed: {failed}.",
+ "휴지통을 비웠습니다. ({count}개)": "The trash was emptied. (items: {count})",
+ "휴지통 폴더가 링크여서 비우지 않았습니다.": "The trash folder is a link, so it was not emptied."
 }

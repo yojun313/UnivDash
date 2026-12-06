@@ -6,6 +6,7 @@
 - Delete does not remove right away; it moves to ~/.univdash/trash (so it can be undone).
 """
 
+import logging
 import mimetypes
 import os
 import re
@@ -21,6 +22,8 @@ from pathlib import Path
 
 from app.i18n import _
 from app.services.core import settings_service
+
+logger = logging.getLogger(__name__)
 
 MAX_ENTRIES = 5000  # max entries shown for one folder
 SEARCH_LIMIT = 200
@@ -435,6 +438,56 @@ def delete(path: str) -> str:
     target = _free_name(trash, f"{time.strftime('%Y%m%d-%H%M%S')}-{source.name}")
     shutil.move(str(source), str(target))
     return str(target)
+
+
+def _trash_entries() -> list[os.DirEntry]:
+    """What is directly in the trash. Empty when there is no trash, or when it is not a plain folder."""
+    trash = trash_dir()
+    if trash.is_symlink() or not trash.is_dir():
+        return []
+    with os.scandir(trash) as found:
+        return list(found)
+
+
+def trash_count() -> int:
+    return len(_trash_entries())
+
+
+def empty_trash() -> dict:
+    """Removes everything in the trash for good: {removed, failed}.
+
+    Only what is directly inside ~/.univdash/trash is touched, by its name in that folder. A link in the trash is
+    removed as a link (what it points to stays), and a trash folder that is itself a link is refused.
+    """
+    trash = trash_dir()
+    if trash.is_symlink():
+        raise FsError(_("휴지통 폴더가 링크여서 비우지 않았습니다."))
+
+    def remove_folder(folder: str) -> None:
+        try:
+            shutil.rmtree(folder)
+        except PermissionError:
+            # folders without write permission keep their content: give it back (links are not followed), once
+            os.chmod(folder, 0o700)
+            for parent, names, _files in os.walk(folder):
+                for name in names:
+                    inner = os.path.join(parent, name)
+                    if not os.path.islink(inner):
+                        os.chmod(inner, 0o700)
+            shutil.rmtree(folder)
+
+    removed = failed = 0
+    for entry in _trash_entries():
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                remove_folder(entry.path)
+            else:
+                os.unlink(entry.path)
+            removed += 1
+        except OSError as error:
+            failed += 1
+            logger.warning("Trash: %s could not be removed: %s", entry.name, error)
+    return {"removed": removed, "failed": failed}
 
 
 def transfer(path: str, dest_dir: str, move: bool) -> str:

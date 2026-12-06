@@ -587,6 +587,28 @@ async def operation(body: FsOperation):
     return {"path": result}
 
 
+@router.get("/api/fs/trash", dependencies=api_auth)
+async def trash():
+    try:
+        count = await asyncio.to_thread(fs_service.trash_count)
+    except OSError as error:
+        _fail(error)
+    return {"path": str(fs_service.trash_dir()), "count": count}
+
+
+@router.post("/api/fs/trash/empty", dependencies=api_auth)
+async def empty_trash():
+    """Removes what is in the trash for good. It takes no path: only the trash folder itself can be emptied."""
+    try:
+        result = await asyncio.to_thread(fs_service.empty_trash)
+    except (FsError, OSError) as error:
+        _fail(error)
+    logger.info(
+        "Trash emptied · %s removed · %s failed", result["removed"], result["failed"]
+    )
+    return result
+
+
 @router.post("/api/fs/upload", dependencies=api_auth)
 async def upload(request: Request, dir: str = Query(..., max_length=4096)):
     """The whole body is one file (same as attachment upload). The name is in the X-Filename header (URI-encoded)."""

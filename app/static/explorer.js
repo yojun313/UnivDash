@@ -165,6 +165,7 @@
       </div>
       <label class="ex-search"><i class="fas fa-magnifying-glass"></i><input type="search" placeholder="${t('파일 · 폴더 이름 검색')}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <div class="ex-status"></div>
+      <div class="ex-trash-bar hidden"><span><i class="fas fa-trash-can"></i> ${t('휴지통')}</span><button type="button" data-act="empty-trash"><i class="fas fa-fire"></i> ${t('휴지통 비우기')}</button></div>
       <div class="ex-body" tabindex="0" aria-label="${t('파일 목록 (Shift 로 여러 개 선택 · Backspace 로 삭제)')}"><div class="ex-tree" role="tree" aria-multiselectable="true"></div><div class="ex-results hidden"></div><div class="ex-drop-hint hidden"></div></div>
       <input type="file" class="hidden ex-upload" multiple>
       <input type="file" class="hidden ex-upload-dir" webkitdirectory multiple>`;
@@ -256,6 +257,7 @@
       const p = prefs();
       const flags = [SORTS[p.sort]?.label, p.show_dotfiles ? t('숨김 파일 표시') : '', p.show_hidden ? t('가린 항목 표시') : '', shared.clipboard ? (shared.clipboard.mode === 'cut' ? t('잘라낸 항목: {label}', { label: clipLabel() }) : t('복사한 항목: {label}', { label: clipLabel() })) : ''].filter(Boolean);
       statusEl.innerHTML = `<i class="fas fa-location-dot"></i> ${escapeHtml(shortHome(root))}<span class="opacity-60"> · ${escapeHtml(flags.join(' · '))}</span>`;
+      $('.ex-trash-bar').classList.toggle('hidden', !inTrash(root));
       body.scrollTop = top;
       if (pendingScroll && !pending.size) { body.scrollTop = pendingScroll; pendingScroll = 0; }
       paintSelection();
@@ -385,6 +387,30 @@
       select(null);
       for (const dir of new Set(list.map(dirname))) await load(dir, true);
       render();
+    }
+    const trashPath = () => `${shared.home}/.univdash/trash`;
+    const inTrash = (path) => path === trashPath() || path.startsWith(`${trashPath()}/`);
+    // Removes everything in the trash for good (the server only ever empties its own trash folder)
+    async function emptyTrash() {
+      let count;
+      try { count = (await api('/api/fs/trash')).count; } catch (error) { toast(error.message, 'error'); return; }
+      if (!count) { toast(t('휴지통이 비어 있습니다.'), 'info'); return; }
+      const ok = await ui().confirmSheet({
+        title: t('휴지통 비우기'),
+        message: `${t('휴지통의 {count}개 항목을 완전히 지웁니다.', { count })}\n\n${t('지운 뒤에는 되살릴 수 없습니다.')}`, confirmLabel: t('휴지통 비우기'), danger: true,
+      });
+      if (!ok) return;
+      try {
+        const done = await api('/api/fs/trash/empty', { method: 'POST' });
+        window.dispatchEvent(new CustomEvent('univdash:fs-deleted', { detail: { path: trashPath() } }));
+        if (done.failed) toast(t('{removed}개를 지웠고 {failed}개는 지우지 못했습니다.', done), 'error');
+        else toast(t('휴지통을 비웠습니다. ({count}개)', { count: done.removed }), 'success');
+      } catch (error) { toast(error.message, 'error'); }
+      if (inTrash(root)) {
+        select(null);
+        if (root !== trashPath()) { root = trashPath(); store.set('root', root); }   // the folder that was open is gone
+        await refresh();
+      }
     }
     async function reveal(path) {
       path = expandHome(path);
@@ -1354,7 +1380,8 @@
           { icon: 'fa-folder-plus', label: t('루트에 폴더 업로드'), onClick: () => { uploadDir = root; uploadDirInput.click(); } },
           shared.clipboard && { icon: 'fa-paste', label: t('루트에 붙여넣기'), sub: clipLabel(), onClick: () => paste(root) },
           { icon: 'fa-copy', label: t('루트 경로 복사'), onClick: () => copyText(root, t('경로 복사')) },
-          { icon: 'fa-trash-arrow-up', label: t('휴지통 열기'), onClick: () => setRoot(`${shared.home}/.univdash/trash`) },
+          { icon: 'fa-trash-arrow-up', label: t('휴지통 열기'), onClick: () => setRoot(trashPath()) },
+          { icon: 'fa-fire', label: t('휴지통 비우기'), danger: true, onClick: emptyTrash },
           { icon: 'fa-link', label: t('공유 중인 링크'), onClick: () => sharesSheet() },
         ],
       });
@@ -1398,6 +1425,7 @@
         else if (act === 'refresh') refresh().then(() => toast(t('새로고침했습니다.'), 'success'));
         else if (act === 'collapse') { expanded = new Set(); saveExpanded(); render(); }
         else if (act === 'more') moreMenu(x, y);
+        else if (act === 'empty-trash') emptyTrash();
         return;
       }
       const row = event.target.closest('.ex-row');

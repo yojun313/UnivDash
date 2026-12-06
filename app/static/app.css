@@ -831,6 +831,10 @@ html[data-ui-theme-mode="light"] .chat-agents .ca-item { border-color: rgba(37,9
 .ex-search input { width: 100%; padding: 7px 10px 7px 30px; border-radius: 10px; font-size: 16px; color: #fff; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); outline: none; }
 @media (pointer: fine) { .ex-search input { font-size: 13px; } }
 .ex-search input:focus { border-color: rgba(96,165,250,.5); }
+.ex-trash-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 10px 6px; padding: 6px 6px 6px 10px; border-radius: 10px; border: 1px solid rgba(248,113,113,.22); background: rgba(248,113,113,.08); font-size: 11.5px; color: rgba(255,255,255,.7); flex-shrink: 0; }
+.ex-trash-bar.hidden { display: none; }
+.ex-trash-bar button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border-radius: 8px; background: rgba(248,113,113,.18); color: #fca5a5; font-weight: 600; white-space: nowrap; }
+@media (hover: hover) { .ex-trash-bar button:hover { background: rgba(248,113,113,.3); color: #fff; } }
 .ex-status { padding: 0 14px 6px; font-size: 10.5px; color: rgba(255,255,255,.45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 .ex-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 12px; border-top: 1px solid rgba(255,255,255,.06); position: relative; -webkit-overflow-scrolling: touch; }
 .ex-body.drop-root { background: rgba(59,130,246,.07); box-shadow: inset 0 0 0 2px rgba(96,165,250,.45); border-radius: 10px; }
@@ -863,6 +867,8 @@ html[data-ui-theme-mode="light"] .ex-root, html[data-ui-theme-mode="light"] .ex-
 @media (hover: hover) { html[data-ui-theme-mode="light"] .ex-row:hover { background: rgba(15,23,42,.05); } }
 html[data-ui-theme-mode="light"] .ex-row.selected { background: rgba(37,99,235,.13); color: #0f172a; }
 html[data-ui-theme-mode="light"] .ex-tools button, html[data-ui-theme-mode="light"] .ex-more, html[data-ui-theme-mode="light"] .ex-chev { color: #64748b; }
+html[data-ui-theme-mode="light"] .ex-trash-bar { background: rgba(220,38,38,.07); border-color: rgba(220,38,38,.2); color: #475569; }
+html[data-ui-theme-mode="light"] .ex-trash-bar button { background: rgba(220,38,38,.1); color: #b91c1c; }
 html[data-ui-theme-mode="light"] .ex-status, html[data-ui-theme-mode="light"] .ex-meta, html[data-ui-theme-mode="light"] .ex-note, html[data-ui-theme-mode="light"] .ex-result-path { color: #64748b; }
 html[data-ui-theme-mode="light"] .ex-search input { color: #0f172a; background: rgba(15,23,42,.04); border-color: rgba(15,23,42,.1); }
 html[data-ui-theme-mode="light"] .ex-body { border-top-color: rgba(15,23,42,.08); }
