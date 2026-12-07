@@ -1914,6 +1914,7 @@
             <h3 class="exv-name truncate text-sm font-bold text-white/90">—</h3>
             <button type="button" data-act="copy-path" class="exv-path block max-w-full truncate text-left text-[11px] text-white/40 hover:text-white/70" title="${t('경로 복사')}">—</button>
           </div>
+          <div class="exv-tools">
           <div class="exv-zoom hidden"><button type="button" data-act="zoom-out" aria-label="${t('축소')}"><i class="fas fa-minus"></i></button><span class="exv-zoom-label">100%</span><button type="button" data-act="zoom-in" aria-label="${t('확대')}"><i class="fas fa-plus"></i></button></div>
           <button type="button" data-act="edit" class="exv-edit-btn hidden" title="${t('편집 (수정)')}" aria-label="${t('편집')}"><i class="fas fa-pen"></i><span>${t('편집')}</span></button>
           <button type="button" data-act="revert" class="term-tool hidden" title="${t('저장 안 한 변경 버리기')}" aria-label="${t('변경 버리기')}"><i class="fas fa-rotate-left text-xs"></i></button>
@@ -1926,6 +1927,7 @@
           ${options.onInsert ? `<button type="button" data-act="insert" class="term-tool" title="${t('프롬프트에 경로 넣기')}" aria-label="${t('프롬프트에 경로 넣기')}"><i class="fas fa-paper-plane text-xs"></i></button>` : ''}
           <button type="button" data-act="download" class="term-tool" title="${t('다운로드')}" aria-label="${t('다운로드')}"><i class="fas fa-download text-xs"></i></button>
           <button type="button" data-act="reload" class="term-tool hidden sm:flex" title="${t('다시 불러오기')}" aria-label="${t('다시 불러오기')}"><i class="fas fa-rotate-right text-xs"></i></button>
+          </div>
         </div>
         <div class="exv-tabs no-scrollbar" role="tablist" aria-label="${t('열린 파일')}"></div>
       </div>

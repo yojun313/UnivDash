@@ -81,9 +81,9 @@
       return `
         <article class="glass rounded-2xl p-5 shadow-xl">
           <div class="mb-4 flex items-start justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <span class="flex h-9 w-9 items-center justify-center rounded-xl text-white" style="background:${provider.accent}"><i class="fas ${{ claude: 'fa-asterisk', gemini: 'fa-gem' }[provider.id] || 'fa-terminal'} text-sm"></i></span>
-              <div>
+            <div class="flex min-w-0 items-start gap-2.5">
+              <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl text-white" style="background:${provider.accent}"><i class="fas ${{ claude: 'fa-asterisk', gemini: 'fa-gem' }[provider.id] || 'fa-terminal'} text-sm"></i></span>
+              <div class="min-w-0">
                 <h3 class="font-bold text-white/90">${escapeHtml(provider.name)}</h3>
                 ${provider.account ? `<p class="ai-account text-[11px] font-semibold text-white/60 break-all"><i class="far fa-user text-[9px] mr-1 opacity-70"></i>${escapeHtml(provider.account)}</p>` : `<p class="text-[11px] text-white/35">${t('로그인 계정 정보 없음')}</p>`}
                 <div class="ai-account-actions">
@@ -97,7 +97,7 @@
                 <p class="text-[10px] text-white/40">${limits?.updated_at ? t('기준 {time}', { time: relativeTime(limits.updated_at) }) : t('한도 정보 없음')}</p>
               </div>
             </div>
-            ${limits?.plan ? `<span class="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-bold text-white/60">${escapeHtml(limits.plan)}</span>` : ''}
+            ${limits?.plan ? `<span class="flex-shrink-0 whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-bold text-white/60">${escapeHtml(limits.plan)}</span>` : ''}
           </div>
           ${provider.saved && provider.login_expired ? `
             <div class="ai-login-alert">

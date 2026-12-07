@@ -4337,6 +4337,9 @@
         for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) if (OPTION_LINE.test(lines[i])) { last = i; break; }
         if (last < 0) return bulletStatus(lines, rawLines) || freeformStatus(lines);
         const numberAt = (i) => Number(lines[i].match(OPTION_LINE)[1]);
+        // A long option wrapped by a narrow terminal (phone): the rest of it starts at column 0 on the next line
+        const wrapped = (i) => i > 0 && screen.width > 0 && !!lines[i].trim() && !OPTION_LINE.test(lines[i]) && lines[i - 1].length >= screen.width - 1;
+        while (last + 1 < lines.length && wrapped(last + 1)) last++;
         let first = last;
         for (let i = last - 1; i >= 0; i--) {
           if (OPTION_LINE.test(lines[i])) first = i;
@@ -4346,7 +4349,7 @@
             while (above > i - 5 && above >= 0 && !OPTION_LINE.test(lines[above]) && /^\s{3,}\S/.test(lines[above])) above--;
             if (above < 0 || !OPTION_LINE.test(lines[above]) || numberAt(above) !== numberAt(first) - 1) break;
           }
-          else if (lines[i].trim() && !/^\s{3,}/.test(lines[i])) break;
+          else if (lines[i].trim() && !/^\s{3,}/.test(lines[i]) && !wrapped(i)) break;
           else if (!lines[i].trim() && !OPTION_LINE.test(lines[i - 1] || '')) break;
         }
         // Below the options: the reasoning-effort line ("◐ Medium effort (default) ←/→ to adjust") · the hint ("Enter to set as default · s to use this session only")
@@ -4369,6 +4372,7 @@
             // A line under an option without a number: its description (or the rest of a wrapped line)
             const more = lines[i].replace(/\s*[│┃┌┐└┘╭╮╰╯├┤].*$/, '').trim();
             const owner = options[options.length - 1];
+            if (more && owner && !owner.desc && wrapped(i)) { owner.label += more; continue; }
             if (more && owner && !RULE_ONLY.test(lines[i])) owner.desc = owner.desc ? `${owner.desc} ${more}` : more;
             continue;
           }
@@ -4912,12 +4916,32 @@
       const active = activeId();
       bar.classList.toggle('hidden', !tabs.length && !isSplit() && !SOLO);
       $('#termPane').classList.toggle('has-tabs', tabs.length > 0 || SOLO);
-      bar.innerHTML = tabs.map((t) => tabHtml(t, t.id === active)).join('') + (SOLO ? soloBarHtml() : '')
-        + (tabs.length > 1 ? `<button type="button" class="wt-close-all" data-close-all title="${t('탭 모두 닫기')}" aria-label="${t('탭 모두 닫기')}"><i class="fas fa-rectangle-xmark"></i><span>${t('모두 닫기')}</span></button>` : '');
+      // Phone: one open tab only repeats the header below it, so the bar is hidden (CSS) until a second tab opens
+      $('#termPane').classList.toggle('one-tab', tabs.length === 1 && !SOLO && !isSplit());
+      bar.innerHTML = tabs.map((t) => tabHtml(t, t.id === active)).join('') + (SOLO ? soloBarHtml() : '');
+      syncCloseAll(tabs.length > 1 && !bar.classList.contains('hidden'));
       if (SOLO) soloSync(tabs, active);
       lastActive = active;
       bar.querySelector('.wt.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       syncSidebar();
+    }
+    // "Close all" sits beside the tab bar, not inside it: inside the scrolling bar it used to cover the tab under it
+    let closeAllSlot = null;
+    function syncCloseAll(show) {
+      const pane = $('#termPane');
+      if (show && !closeAllSlot) {
+        closeAllSlot = document.createElement('div');
+        closeAllSlot.className = 'wt-close-all-slot';
+        closeAllSlot.innerHTML = `<button type="button" class="wt-close-all" data-close-all title="${t('탭 모두 닫기')}" aria-label="${t('탭 모두 닫기')}"><i class="fas fa-rectangle-xmark"></i><span>${t('모두 닫기')}</span></button>`;
+        closeAllSlot.addEventListener('click', () => closeAllTabs());
+        bar.insertAdjacentElement('afterend', closeAllSlot);
+        // the bar ends where the slot begins (measured again whenever the slot's size changes, e.g. a hidden pane becomes visible)
+        new ResizeObserver(() => { bar.style.marginRight = closeAllSlot.hidden ? '' : `${closeAllSlot.offsetWidth}px`; }).observe(closeAllSlot);
+      }
+      if (!closeAllSlot) return;
+      closeAllSlot.hidden = !show;
+      pane.classList.toggle('has-close-all', show);
+      bar.style.marginRight = show && closeAllSlot.offsetWidth ? `${closeAllSlot.offsetWidth}px` : '';
     }
     function tabHtml(tab, on) {
       {

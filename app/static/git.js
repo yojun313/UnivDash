@@ -809,6 +809,10 @@
       }
       const stats = renderDiffText($('gitDiffView'), diff.diff, { truncated: diff.truncated });
       $('gitDiffStats').innerHTML = `<span class="text-emerald-400">+${stats.added}</span> <span class="text-red-400">−${stats.removed}</span>`;
+      // Phone: the diff sits below the file lists, so bring it into view when a file is tapped
+      if (!quiet && window.matchMedia('(max-width: 767.98px)').matches) {
+        document.querySelector('.git-diff-box')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     } catch (error) {
       $('gitDiffTitle').textContent = path;
       $('gitDiffView').innerHTML = `<div class="note">${escapeHtml(error.message)}</div>`;
@@ -1431,13 +1435,32 @@
 
   loadRepositories();
 
-  // On phones the detail sits below the list, so picking a repository scrolls down to the detail.
-  if (window.matchMedia('(max-width: 1279.98px)').matches) {
-    document.getElementById('gitRepositoryList')?.addEventListener('click', (event) => {
-      if (!event.target.closest('.git-repo-item') || event.target.closest('button[data-repo-menu], .git-row-actions')) return;
-      setTimeout(() => document.getElementById('gitRepositoryDetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
-    });
+  // Phone: list and detail are two screens like a native app (the back button / swipe-back returns to the list).
+  // Tablet: the detail sits below the list, so picking a repository scrolls down to the detail.
+  const phoneQuery = window.matchMedia('(max-width: 767.98px)');
+  const scroller = document.querySelector('.git-page');
+  let listScroll = 0;
+  function showDetailScreen(open) {
+    if (document.body.classList.contains('git-detail-open') === open) return;
+    if (open) listScroll = scroller?.scrollTop || 0;
+    document.body.classList.toggle('git-detail-open', open);
+    if (scroller) scroller.scrollTop = open ? 0 : listScroll;
   }
+  document.getElementById('gitRepositoryList')?.addEventListener('click', (event) => {
+    if (!event.target.closest('.git-repo-item') || event.target.closest('button[data-repo-menu], .git-row-actions')) return;
+    if (phoneQuery.matches) {
+      if (!document.body.classList.contains('git-detail-open')) history.pushState({ gitDetail: true }, '');
+      showDetailScreen(true);
+    } else if (window.matchMedia('(max-width: 1279.98px)').matches) {
+      setTimeout(() => document.getElementById('gitRepositoryDetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+    }
+  });
+  $('gitBackToList')?.addEventListener('click', () => {
+    if (history.state?.gitDetail) history.back();
+    else showDetailScreen(false);
+  });
+  window.addEventListener('popstate', () => showDetailScreen(Boolean(history.state?.gitDetail) && phoneQuery.matches));
+  phoneQuery.addEventListener('change', () => { if (!phoneQuery.matches) showDetailScreen(false); });
 
   $('gitSortBtn').addEventListener('click', () => {
     const current = sortMode();

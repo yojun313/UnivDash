@@ -27,6 +27,11 @@ def login(page: Page) -> None:
     page.fill("#password", PASSWORD)
     page.press("#password", "Enter")
     page.wait_for_url(f"{BASE}/")
+    # The "add a passkey?" sheet after sign-in would cover the first picture: close it (= "Later")
+    page.wait_for_timeout(1500)
+    if page.locator("#sheetOverlay:not([hidden])").count():
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(400)
 
 
 def open_window(page: Page, name: str) -> None:

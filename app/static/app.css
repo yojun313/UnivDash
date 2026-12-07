@@ -2393,3 +2393,92 @@ html[lang="en"] .mdpdf-pages:empty::after { content: 'Creating PDF…'; }
 .tfa form button { flex-shrink: 0; height: 42px; padding: 0 18px; border-radius: 10px; }
 .tfa > p { margin: 14px 0 0; font-size: 12px; line-height: 1.55; opacity: .65; }
 html[data-ui-theme-mode="light"] .tfa form input { background: #fff; border-color: rgba(15,23,42,.2); }
+
+/* ── Phone polish: native-app feel (tap sizes · one-screen-at-a-time layouts · nothing hidden under something else) ── */
+.toast { touch-action: none; cursor: pointer; }
+.git-back { display: none; }
+@media (max-width: 767.98px) {
+    /* Drawer: one scrolling column, so the overview cards are no longer squeezed under the server panel */
+    #sidebar { overflow-y: auto; overscroll-behavior: contain; }
+    #sidebar .sb-overview { flex: none; overflow: visible; }
+    #sidebar .sysmon { margin-top: auto; padding-top: 12px; }
+    #sidebar nav .nav-link { padding-top: 9px; padding-bottom: 9px; }
+    #closeSidebarBtn { top: max(12px, env(safe-area-inset-top)); right: 10px; width: 40px; height: 40px; }
+    #sidebarMenuButton { width: 40px; height: 40px; margin-left: -10px; margin-right: 6px; }
+
+    /* Git: the repository list and the repository are two screens (‹ or swipe-back returns to the list) */
+    body:not(.git-detail-open) .git-detail-col { display: none; }
+    body.git-detail-open .git-list-col { display: none; }
+    .git-list-col #gitRepositoryList { max-height: none; overflow: visible; }
+    .git-back { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: -8px; flex-shrink: 0; border-radius: 10px; color: rgba(255,255,255,.65); }
+    html[data-ui-theme-mode="light"] .git-back { color: #475569; }
+    /* the diff box stays a one-line header until a file is picked (no screen-tall empty black box) */
+    #gitPanel-changes .git-diff-box { min-height: 0; }
+    #gitPanel-changes .git-diff-box:has(#gitDiffView:empty) #gitDiffView { display: none; }
+}
+@media (max-width: 639.98px) {
+    /* Servers · Domains: page buttons in one row under the search box instead of a tall stack */
+    main .m-actions { flex-direction: row; flex-wrap: wrap; }
+    main .m-actions > label { flex: 1 1 100%; }
+    main .m-actions > button { flex: 1 1 0; min-width: 0; min-height: 42px; padding-left: 8px; padding-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    main .m-actions .m-label { display: none; }
+    main .m-actions > #domainChangePass { flex: 0 0 48px; }
+    main .m-actions > #domainChangePass i { margin: 0; }
+}
+@media (max-width: 1023.98px) {
+    /* One open tab only repeats the header below it: hide the tab bar until a second tab opens */
+    #termPane.has-tabs.one-tab .ws-tabbar { display: none; }
+    #termPane.has-tabs.one-tab .safe-top-term { padding-top: env(safe-area-inset-top) !important; }
+}
+@media (max-width: 479.98px) {
+    /* the remaining-usage strip fits the width (reset times are in the usage card) */
+    .usage-mini .um-reset { display: none; }
+}
+@media (pointer: coarse) {
+    /* Finger-sized hit areas (about 36–44px) for small icon buttons */
+    .composer .submit-toggle { min-height: 32px; padding: 0 4px; }
+    .hist-btn { width: 38px; height: 32px; font-size: 11px; }
+    .folder-more { width: 38px; height: 36px; }
+    .git-icon-btn { width: 38px; height: 38px; }
+    #git-manager .git-filter, #git-manager #gitSortBtn { padding: 7px 10px; }
+    #git-manager .git-repo-menu-btn { width: 36px; height: 36px; }
+    #git-manager #gitRemoteEdit { padding: 6px 8px; }
+    .dom-icon { width: 40px; height: 40px; font-size: 14px; }
+    .ai-accounts-btn { min-height: 32px; padding: 5px 11px; font-size: 12px; }
+    .sysmon .sm-toggle { padding: 8px; margin: -8px 0; }
+    .mode-switch button { padding: 8px 14px; }
+    .msg-ai .copy-btn, .msg-user .copy-btn { padding: 8px 10px; margin: -6px -4px; font-size: 13px; }
+}
+@media (max-width: 767.98px) {
+    /* Git repository actions: Pull rebase on its own line, then Fetch · Pull · Push · ⋯ in one row of equal buttons */
+    #git-manager .git-actions { display: grid; grid-template-columns: 1fr 1fr 1fr 48px; }
+    #git-manager .git-actions > label { grid-column: 1 / -1; }
+    #git-manager .git-actions > button, #git-manager .git-actions > .relative > button { width: 100%; min-height: 42px; }
+}
+/* File viewer header: the tools sit in one group next to the file name */
+.exv-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+@media (max-width: 639.98px) {
+    /* Phone: name on the first line, tools on a second line that scrolls sideways (the name was squeezed out before) */
+    .exv-head > div:first-child { flex-wrap: wrap; height: auto; min-height: 3.5rem; row-gap: 2px; padding-top: 6px; padding-bottom: 6px; }
+    .exv-head > div:first-child > .min-w-0.flex-1 { flex-basis: calc(100% - 96px); }
+    .exv-tools { flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+    .exv-tools::before { content: ''; margin-left: auto; }   /* right-aligned while it fits, scrollable from the start when it does not */
+    .exv-tools::-webkit-scrollbar { display: none; }
+    .exv-tools > * { flex-shrink: 0; }
+}
+@media (max-width: 479.98px) {
+    /* Chat / Terminal switch as icons, so both remaining-usage bars fit beside it in every language (the name stays for screen readers) */
+    #termModes .mode-switch button { font-size: 0; padding: 8px 13px; }
+    #termModes .mode-switch button i { font-size: 13px; margin-right: 0; }
+}
+/* Tab bar "close all": a slot to the right of the bar (same look as the bar), so it never covers a tab */
+.wt-close-all-slot { position: absolute; top: 0; right: 0; z-index: 3; height: 40px; padding: 5px 8px 0 6px; display: flex; align-items: center;
+    background: rgba(8,11,20,.55); border-bottom: 1px solid rgba(255,255,255,.08); }
+.wt-close-all-slot[hidden] { display: none; }
+.wt-close-all-slot .wt-close-all { position: static; margin: 0; }
+html[data-ui-theme-mode="light"] .wt-close-all-slot { background: rgba(255,255,255,.6); border-bottom-color: rgba(15,23,42,.08); }
+@media (max-width: 1023.98px) {
+    .wt-close-all-slot { height: calc(40px + env(safe-area-inset-top)); padding-top: calc(5px + env(safe-area-inset-top)); }
+    #termPane.has-tabs.one-tab .wt-close-all-slot { display: none; }
+}
+@media (pointer: coarse) { .wt-close-all-slot .wt-close-all { height: 32px; min-width: 40px; justify-content: center; } }

@@ -293,6 +293,43 @@
   })();
 
   // Shown in the layout's #toastHost with the .toast look from app.css (same look as Workspace notifications).
+  // Notices at the top go away like a phone notification: tap it, or flick it up (its own button still works).
+  function dismissableToasts() {
+    const host = document.getElementById('toastHost');
+    if (!host || host.dataset.swipe) return;
+    host.dataset.swipe = '1';
+    let drag = null;
+    const finish = (item) => {
+      item.style.transition = 'transform 160ms ease-in, opacity 160ms ease-in';
+      item.style.transform = 'translateY(-120%)';
+      item.style.opacity = '0';
+      setTimeout(() => item.remove(), 170);
+    };
+    host.addEventListener('pointerdown', (event) => {
+      const item = event.target.closest('.toast');
+      if (!item || event.target.closest('button, a')) return;
+      drag = { item, y: event.clientY, dy: 0, id: event.pointerId };
+      item.style.transition = 'none';
+    });
+    host.addEventListener('pointermove', (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      drag.dy = Math.min(0, event.clientY - drag.y);
+      drag.item.style.transform = `translateY(${drag.dy}px)`;
+      drag.item.style.opacity = String(1 + drag.dy / 120);
+    });
+    const end = (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const { item, dy } = drag;
+      drag = null;
+      if (event.type === 'pointerup' && (dy < -24 || Math.abs(dy) < 6)) finish(item);
+      else { item.style.transition = ''; item.style.transform = ''; item.style.opacity = ''; }
+    };
+    host.addEventListener('pointerup', end);
+    host.addEventListener('pointercancel', end);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', dismissableToasts);
+  else dismissableToasts();
+
   function toast(message, type = 'info', timeout = 0) {
     const host = document.getElementById('toastHost');
     if (!host) return;
