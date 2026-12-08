@@ -2483,3 +2483,40 @@ html[data-ui-theme-mode="light"] .wt-close-all-slot { background: rgba(255,255,2
     #termPane.has-tabs.one-tab .wt-close-all-slot { display: none; }
 }
 @media (pointer: coarse) { .wt-close-all-slot .wt-close-all { height: 32px; min-width: 40px; justify-content: center; } }
+
+/* Usage detail sheet (tap the usage gauge in a session): every limit with its reset time, like the AI usage page card */
+.ud-usage { padding: 0 14px; }
+.ud-usage-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ud-usage-account { min-width: 0; font-size: 12.5px; font-weight: 700; color: rgba(255,255,255,.75); overflow-wrap: anywhere; }
+.ud-usage-account i { font-size: 10px; opacity: .7; margin-right: 2px; }
+.ud-usage-plan { flex-shrink: 0; white-space: nowrap; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.05); border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 800; color: rgba(255,255,255,.65); }
+.ud-usage-updated { margin-top: 3px; font-size: 11px; color: rgba(255,255,255,.4); }
+.ud-usage-empty { margin-top: 12px; padding: 14px; border: 1px dashed rgba(255,255,255,.15); border-radius: 12px; text-align: center; font-size: 12px; color: rgba(255,255,255,.45); }
+.ud-usage-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.ud-usage-win { padding: 11px 12px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.06); }
+.ud-usage-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ud-usage-row b { min-width: 0; font-size: 12.5px; color: rgba(255,255,255,.8); }
+.ud-usage-active { margin-left: 4px; border-radius: 4px; background: rgba(59,130,246,.15); padding: 1px 5px; font-size: 9.5px; color: #93c5fd; }
+.ud-usage-pct { flex-shrink: 0; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ud-usage-win.ok .ud-usage-pct { color: #34d399; } .ud-usage-win.mid .ud-usage-pct { color: #fbbf24; } .ud-usage-win.low .ud-usage-pct { color: #f87171; }
+.ud-usage-bar { position: relative; display: block; height: 7px; margin-top: 7px; border-radius: 999px; background: rgba(255,255,255,.1); overflow: hidden; }
+.ud-usage-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: #34d399; }
+.ud-usage-win.mid .ud-usage-bar i { background: #fbbf24; } .ud-usage-win.low .ud-usage-bar i { background: #f87171; }
+.ud-usage-sub { margin-top: 5px; font-size: 11px; color: rgba(255,255,255,.45); }
+.ud-usage-row.ud-usage-sub span:last-child { text-align: right; }
+.ud-usage-title { margin: 14px 0 6px; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.4); }
+.ud-usage-part { display: grid; grid-template-columns: minmax(0, 6.5em) 1fr 3em; align-items: center; gap: 8px; font-size: 11.5px; color: rgba(255,255,255,.6); }
+.ud-usage-part + .ud-usage-part { margin-top: 5px; }
+.ud-usage-part span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ud-usage-part span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.ud-usage-part .ud-usage-bar { margin-top: 0; height: 5px; }
+.ud-usage-part .ud-usage-bar i { background: #a78bfa; }
+.ud-usage-credits i { margin-right: 3px; }
+.ud-usage-more { display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; font-size: 12px; font-weight: 700; color: #93c5fd; }
+html[data-ui-theme-mode="light"] .ud-usage-account, html[data-ui-theme-mode="light"] .ud-usage-row b { color: #1e293b; }
+html[data-ui-theme-mode="light"] .ud-usage-plan { color: #475569; border-color: rgba(15,23,42,.12); background: rgba(15,23,42,.04); }
+html[data-ui-theme-mode="light"] .ud-usage-updated, html[data-ui-theme-mode="light"] .ud-usage-sub, html[data-ui-theme-mode="light"] .ud-usage-title { color: #64748b; }
+html[data-ui-theme-mode="light"] .ud-usage-win { background: rgba(15,23,42,.03); border-color: rgba(15,23,42,.08); }
+html[data-ui-theme-mode="light"] .ud-usage-bar { background: rgba(15,23,42,.1); }
+html[data-ui-theme-mode="light"] .ud-usage-part { color: #475569; }
+html[data-ui-theme-mode="light"] .ud-usage-more { color: #2563eb; }

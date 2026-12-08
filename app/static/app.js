@@ -2409,7 +2409,7 @@
       const name = `${AGENT_NAMES[key]}${provider.plan ? ` · ${escapeHtml(provider.plan)}` : ''}`;
       // Wide screens: the signed-in account email below the plan / narrow screens (the plan cell is hidden): shown as a toast when the gauge is tapped
       return `<span class="um-provider"><span>${name}</span>${account ? `<span class="um-account">${escapeHtml(account)}</span>` : ''}</span>`
-        + `<span class="um-who hidden" data-account="${escapeHtml(account)}" data-provider="${escapeHtml(AGENT_NAMES[key])}"></span>` + gauges.map(([name, x, isWeekly]) => {
+        + `<span class="um-who hidden" data-agent="${escapeHtml(key)}"></span>` + gauges.map(([name, x, isWeekly]) => {
         // This account has no 5-hour limit (Anthropic does not send the value) → 'No limit' instead of a bar
         if (x.unlimited) return `<div class="um ok" title="${t('이 계정은 지금 5시간(세션) 한도가 적용되지 않습니다. 주간 한도만 있습니다.')}"><span class="um-label">${name}</span><span class="um-val">${t('제한 없음')}</span></div>`;
         const left = Math.round(x.remaining_percent);
@@ -2425,12 +2425,54 @@
       }).join('');
     }
     setInterval(() => { if (document.visibilityState === 'visible' && state.selectedKey) refreshLimits().then(renderUsage); }, 60000);
-    // Tapping the usage gauge tells which account the usage belongs to (for screens such as phones where the account email is not visible)
+    // Tapping the usage gauge opens the full usage of that agent's account: every limit window with its reset time,
+    // this week's breakdown and credits — the same as the card on the AI usage page
+    function usageDetailHtml(key) {
+      const provider = limits?.[key];
+      const account = limits?.accounts?.[key] || '';
+      const windows = provider?.windows || [];
+      const at = (iso) => new Date(iso).toLocaleString(t.locale, { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      const head = `<div class="ud-usage-head">
+          <span class="ud-usage-account">${account ? `<i class="far fa-user"></i> ${escapeHtml(account)}` : t('로그인 계정 정보 없음')}</span>
+          ${provider?.plan ? `<span class="ud-usage-plan">${escapeHtml(provider.plan)}</span>` : ''}
+        </div>
+        <p class="ud-usage-updated">${provider?.updated_at ? t('기준 {time}', { time: window.UnivDash.relativeTime(provider.updated_at) }) : t('한도 정보 없음')}</p>`;
+      if (!windows.length) return `<div class="ud-usage">${head}<p class="ud-usage-empty">${t('이 계정의 한도 정보를 불러오지 못했습니다.')}</p></div>`;
+      const rows = windows.map((x) => {
+        if (x.unlimited) return `<div class="ud-usage-win ok"><div class="ud-usage-row"><b>${escapeHtml(x.label)}</b><span class="ud-usage-pct">${t('제한 없음')}</span></div>
+          <p class="ud-usage-sub">${t('이 계정은 지금 5시간 한도가 적용되지 않습니다. 주간 한도만 있습니다.')}</p></div>`;
+        const left = Math.max(0, Math.min(100, Number(x.remaining_percent) || 0));
+        const tone = left > 50 ? 'ok' : left > 20 ? 'mid' : 'low';
+        const reset = x.resets_at && !Number.isNaN(new Date(x.resets_at).getTime())
+          ? t('{time} 후 리셋 · {date}', { time: window.UnivDash.duration(new Date(x.resets_at) - Date.now()), date: at(x.resets_at) })
+          : (x.expired ? t('리셋됨 — 새 창이 시작되었습니다') : t('리셋 시각 정보 없음'));
+        return `<div class="ud-usage-win ${tone}">
+            <div class="ud-usage-row"><b>${escapeHtml(x.label)}${x.active ? ` <span class="ud-usage-active">${t('적용 중')}</span>` : ''}</b><span class="ud-usage-pct">${t('{n}% 남음', { n: Math.round(left) })}</span></div>
+            <div class="ud-usage-bar"><i style="width:${left}%"></i></div>
+            <div class="ud-usage-row ud-usage-sub"><span>${t('{n}% 사용', { n: Math.round(Number(x.used_percent) || 0) })}</span><span>${escapeHtml(reset)}</span></div>
+          </div>`;
+      }).join('');
+      const breakdown = (provider.breakdown || []).filter((row) => row.percent > 0);
+      const parts = breakdown.length ? `<p class="ud-usage-title">${t('이번 주 사용처')}</p>${breakdown.map((row) => `
+          <div class="ud-usage-part"><span>${escapeHtml(row.name)}</span><span class="ud-usage-bar"><i style="width:${Math.min(100, row.percent)}%"></i></span><span>${row.percent.toFixed(0)}%</span></div>`).join('')}` : '';
+      const credits = provider.credits ? `<p class="ud-usage-sub ud-usage-credits"><i class="fas fa-coins"></i> ${t('크레딧 {value}', { value: provider.credits.unlimited ? t('무제한') : escapeHtml(provider.credits.balance ?? '—') })}</p>` : '';
+      return `<div class="ud-usage">${head}<div class="ud-usage-list">${rows}</div>${parts}${credits}
+        <a class="ud-usage-more" href="/ai-usage">${t('AI 사용량에서 자세히 보기')} <i class="fas fa-arrow-right"></i></a></div>`;
+    }
     document.addEventListener('click', (event) => {
       const box = event.target.closest('#usageMini, .tp-usage');
-      const who = box?.querySelector('.um-who');
-      if (!who) return;
-      toast(who.dataset.account ? t('{provider} 계정: {account}', { provider: who.dataset.provider, account: who.dataset.account }) : t('{provider} 계정 정보를 찾지 못했습니다', { provider: who.dataset.provider }), 'info', null, 3500);
+      const key = box?.querySelector('.um-who')?.dataset.agent;
+      if (!key) return;
+      let open = true;
+      infoSheet({
+        title: t('{provider} 사용량', { provider: AGENT_NAMES[key] || key }),
+        bodyHtml: usageDetailHtml(key),
+        onMount: (body) => {
+          // Show what is cached at once, then the latest (the gauges refresh only once a minute)
+          refreshLimits(true).then(() => { if (open && body.isConnected) { body.querySelector('.sheet-info').innerHTML = usageDetailHtml(key); renderUsage(); } });
+        },
+        onClose: () => { open = false; },
+      });
     });
     // Check every 2 seconds in the active window so a model picked directly in the terminal shows up quickly without a refresh.
     setInterval(() => { if (document.visibilityState === 'visible' && state.selectedKey) refreshModel(); }, 2000);

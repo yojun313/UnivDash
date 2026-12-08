@@ -131,7 +131,7 @@ On a desktop it runs in any modern browser. On iPhone or iPad, open the site in 
 
 | | |
 |---|---|
-| **Remaining limits** | Session and weekly limits for every account, on the usage page and next to the window you are in. |
+| **Remaining limits** | Session and weekly limits for every account, on the usage page and next to the window you are in; tap the gauge there for every limit with its reset time. |
 | **Token statistics** | Today, 7 and 30 days; by day, hour, weekday, model and project. |
 | **OpenAI-compatible API** | `/llm/v1/chat/completions` and `/llm/v1/models` in front of your Claude, Codex and Gemini subscriptions, with API keys, per-key limits, account rotation and a request log. The model list is not fixed: it shows what each account can use right now (read from the lists the Claude and Codex CLIs download and from `agy models`), kept for a short while and refreshable from the page. Each request runs the CLI as a pure model (no tools) inside a persistent Docker container with no network except the provider, a read-only filesystem and no capabilities. |
 
