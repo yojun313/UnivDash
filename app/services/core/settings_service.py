@@ -30,6 +30,7 @@ SITE_NAME_MAX = 40
 # Self update (app/services/core/self_update.py): how often the repository is checked
 AUTO_UPDATE_HOURS_DEFAULT = 1
 AUTO_UPDATE_HOURS_MAX = 7 * 24
+AUTO_UPDATE_HOURS_MIN = 1 / 6  # every 10 minutes at the most (one git fetch each time)
 
 
 def clean_site_name(value: object) -> str:
@@ -74,9 +75,11 @@ class ServerSettings(BaseModel):
     auto_update: bool = (
         False  # fetch UnivDash's own repository and move to new versions
     )
-    auto_update_hours: int = Field(
-        default=AUTO_UPDATE_HOURS_DEFAULT, ge=1, le=AUTO_UPDATE_HOURS_MAX
-    )
+    auto_update_hours: float = Field(
+        default=AUTO_UPDATE_HOURS_DEFAULT,
+        ge=AUTO_UPDATE_HOURS_MIN,
+        le=AUTO_UPDATE_HOURS_MAX,
+    )  # hours between checks; below 1 means minutes (1/6 = 10 minutes, 0.5 = 30 minutes)
 
     @field_validator("site_name", mode="before")
     @classmethod
@@ -101,14 +104,12 @@ def defaults() -> ServerSettings:
         site_name=_env_site_name(),
         auto_update=os.getenv("UNIVDASH_AUTO_UPDATE", "").strip().lower()
         in {"1", "true", "yes", "on"},
-        auto_update_hours=int(
-            min(
-                AUTO_UPDATE_HOURS_MAX,
-                max(
-                    1,
-                    _env_float("UNIVDASH_AUTO_UPDATE_HOURS", AUTO_UPDATE_HOURS_DEFAULT),
-                ),
-            )
+        auto_update_hours=min(
+            AUTO_UPDATE_HOURS_MAX,
+            max(
+                AUTO_UPDATE_HOURS_MIN,
+                _env_float("UNIVDASH_AUTO_UPDATE_HOURS", AUTO_UPDATE_HOURS_DEFAULT),
+            ),
         ),
     )
 

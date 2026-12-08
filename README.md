@@ -53,7 +53,7 @@ Then manage it with the launcher:
 
 ### Automatic updates
 
-With automatic updates on (asked during setup, default on for a new install; change it in **Settings › Update** or with `UNIVDASH_AUTO_UPDATE`), UnivDash checks the repository it was installed from every hour (1 hour to 7 days), and when there is a new version it installs any changed dependencies (`uv sync` from the new lock file), fast-forwards the code and restarts itself in place. Running agents are not affected; the page reconnects after a few seconds.
+With automatic updates on (asked during setup, default on for a new install; change it in **Settings › Update** or with `UNIVDASH_AUTO_UPDATE`), UnivDash checks the repository it was installed from every hour (10 minutes to 7 days), and when there is a new version it installs any changed dependencies (`uv sync` from the new lock file), fast-forwards the code and restarts itself in place. Running agents are not affected; the page reconnects after a few seconds.
 
 It only ever fast-forwards the checked-out branch from its upstream. A checkout with uncommitted changes, local commits or a detached HEAD is left alone and the reason is shown in Settings. If installing the dependencies fails, the code is not moved. Automatic updates run whatever is pushed to that repository, so keep them off if you install from a fork you do not control.
 
@@ -193,7 +193,7 @@ Settings live in `.env` in the project folder. `tools/setup.py` writes the first
 | `AUTO_INSTALL_TOOLS` | Install missing agent CLIs and a headless Chrome at start-up, without sudo (default `1`) |
 | `UNIVDASH_DATA_DIR` | Sessions and settings (default `~/.univdash/data`) |
 | `UNIVDASH_UPLOAD_DIR`, `UNIVDASH_UPLOAD_MAX_MB`, `UNIVDASH_UPLOAD_TTL_DAYS` | Attachment storage (default `~/.univdash/uploads`, 50 MB, kept 1 day) |
-| `UNIVDASH_AUTO_UPDATE` / `UNIVDASH_AUTO_UPDATE_HOURS` | Automatic updates on (`1`) or off (`0`) and how often to check, in hours (default 1). The installer asks; also in Settings › Update, whose saved value wins |
+| `UNIVDASH_AUTO_UPDATE` / `UNIVDASH_AUTO_UPDATE_HOURS` | Automatic updates on (`1`) or off (`0`) and how often to check, in hours (default 1; `0.5` is 30 minutes, the shortest is every 10 minutes). The installer asks; also in Settings › Update, whose saved value wins |
 | `UNIVDASH_SITE_NAME` | Name shown instead of "UnivDash" in the header, browser tab, login page, home-screen app and notifications (the installer asks for it; also in Settings › Site, whose saved value wins) |
 | `UNIVDASH_ZIP_MAX_GB` | Largest folder (before compression) that a folder download or folder share link may zip (default 4 GB; also in Settings › Uploads · Files) |
 

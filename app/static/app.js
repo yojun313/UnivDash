@@ -3670,7 +3670,8 @@
       }
     }
     async function loadOlderLog() {
-      if (log.loading || log.start <= 0 || !log.available) return;
+      // No window open (its tab was just closed): iOS still fires a scroll while the chat empties, which used to ask for pane=null
+      if (!state.paneId || log.loading || log.start <= 0 || !log.available) return;
       log.loading = true;
       renderLogOlder();
       const pane = state.paneId;
@@ -3684,7 +3685,7 @@
         log.start = newStart;
         logScroll.scrollTop = logScroll.scrollHeight - fromBottom;  // keep the position being read
       } catch (error) {
-        toast(error.message, 'error');
+        if (pane === state.paneId) toast(error.message, 'error');   // the window was closed or switched meanwhile: nothing to report
       } finally {
         log.loading = false;
         renderLogOlder();
@@ -4153,7 +4154,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollAgents(); });
 
     async function pollLog() {
-      if (log.pane !== state.paneId || !log.available || log.loading) return;
+      if (!state.paneId || log.pane !== state.paneId || !log.available || log.loading) return;
       const pane = state.paneId;
       try {
         // Fetch the last few again so items filled in later, such as tool results, are refreshed too.
@@ -4607,7 +4608,7 @@
       applyLogData(message);
     });
     logScroll.addEventListener('scroll', () => {
-      if (logScroll.scrollTop < 120) loadOlderLog();
+      if (logScroll.scrollTop < 120 && state.paneId) loadOlderLog();
       // Back at the bottom (the very end), follow the latest again (it is off only when the user scrolled up)
       if (logScroll.scrollHeight - logScroll.scrollTop - logScroll.clientHeight < 4) log.follow = true;
       if (logAtBottom()) jumpBtn.classList.add('hidden');

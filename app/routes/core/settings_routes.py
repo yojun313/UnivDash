@@ -33,8 +33,10 @@ class SettingsUpdate(BaseModel):
     # empty: back to the default name
     site_name: str | None = Field(default=None, max_length=200)
     auto_update: bool | None = None
-    auto_update_hours: int | None = Field(
-        default=None, ge=1, le=settings_service.AUTO_UPDATE_HOURS_MAX
+    auto_update_hours: float | None = Field(
+        default=None,
+        ge=settings_service.AUTO_UPDATE_HOURS_MIN,
+        le=settings_service.AUTO_UPDATE_HOURS_MAX,
     )
 
 

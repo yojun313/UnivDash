@@ -2397,11 +2397,12 @@ html[data-ui-theme-mode="light"] .tfa form input { background: #fff; border-colo
 /* ── Phone polish: native-app feel (tap sizes · one-screen-at-a-time layouts · nothing hidden under something else) ── */
 .toast { touch-action: none; cursor: pointer; }
 .git-back { display: none; }
+/* Sidebar (desktop and phone drawer): one scrolling column, so on a short screen the overview cards are no longer squeezed under the server panel */
+#sidebar { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#sidebar::-webkit-scrollbar { display: none; }
+#sidebar .sb-overview { flex: none; overflow: visible; }
+#sidebar .sysmon { margin-top: auto; padding-top: 12px; }
 @media (max-width: 767.98px) {
-    /* Drawer: one scrolling column, so the overview cards are no longer squeezed under the server panel */
-    #sidebar { overflow-y: auto; overscroll-behavior: contain; }
-    #sidebar .sb-overview { flex: none; overflow: visible; }
-    #sidebar .sysmon { margin-top: auto; padding-top: 12px; }
     #sidebar nav .nav-link { padding-top: 9px; padding-bottom: 9px; }
     #closeSidebarBtn { top: max(12px, env(safe-area-inset-top)); right: 10px; width: 40px; height: 40px; }
     #sidebarMenuButton { width: 40px; height: 40px; margin-left: -10px; margin-right: 6px; }

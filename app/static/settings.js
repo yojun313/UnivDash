@@ -632,10 +632,10 @@
     if (document.title.endsWith(old)) document.title = document.title.slice(0, -old.length) + name;
   }
   // ── Update tab: UnivDash's own version · automatic update ──
-  const UPDATE_HOURS = [1, 3, 6, 12, 24, 72, 168];
+  const UPDATE_HOURS = [1 / 6, 0.5, 1, 3, 6, 12, 24, 72, 168];   // 10 min · 30 min · hours · days
   let update = null;        // /api/update
   let updateBusy = false;
-  const hoursLabel = (h) => (h % 24 === 0 ? t('{n}일', { n: h / 24 }) : t('{n}시간', { n: h }));
+  const hoursLabel = (h) => (h < 1 ? t('{n}분', { n: Math.round(h * 60) }) : h % 24 === 0 ? t('{n}일', { n: h / 24 }) : t('{n}시간', { n: h }));
   const updateStamp = (seconds) => (seconds ? new Date(seconds * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
   function updateResult() {
     if (!update) return t('확인하는 중…');
