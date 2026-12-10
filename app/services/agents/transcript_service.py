@@ -16,6 +16,8 @@ import json
 import os
 import re
 import secrets
+import shlex
+import stat
 import threading
 import time
 from collections import OrderedDict
@@ -145,6 +147,113 @@ def fresh_shells(pane_pid: int, agent: str) -> int:
         except psutil.Error:
             continue
     return count
+
+
+SHELLS_MAX = 20
+SHELL_OUTPUT_TAIL = 64 * 1024  # bytes read from the end of an output file
+SHELL_OUTPUT_LINES = 400
+_SHELL_OUTPUT_NAME = re.compile(r"^([A-Za-z0-9_-]{1,64})\.output$")
+_SHELL_EVAL = re.compile(
+    r"&& eval ('(?:[^']|'\"'\"'|'\\\\'')*')\s*<\s*/dev/null\s*&& pwd -P"
+)
+_ANSI = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]"
+)
+
+
+def _shell_command(cmdline: list[str]) -> str:
+    """The command Claude Code was asked to run, taken out of its wrapper ('' when the wrapper is not recognised)."""
+    script = cmdline[-1] if cmdline else ""
+    matches = list(_SHELL_EVAL.finditer(script))
+    if not matches:
+        return ""
+    try:
+        words = shlex.split(matches[-1].group(1))
+    except ValueError:
+        return ""
+    return words[0][:4000] if len(words) == 1 else ""
+
+
+def _clean_output(raw: bytes) -> str:
+    """Terminal output as plain lines: colour codes removed and progress bars (\\r) reduced to their last state."""
+    text = raw.decode("utf-8", errors="replace")
+    text = _ANSI.sub("", text)
+    lines = [
+        line.rsplit("\r", 1)[-1] if "\r" in line.rstrip("\r") else line.rstrip("\r")
+        for line in text.split("\n")
+    ]
+    return "\n".join(lines[-SHELL_OUTPUT_LINES:])
+
+
+def _shell_output(pid: int) -> tuple[str, str, int] | None:
+    """(id, last part of the output, size) of the file the shell writes its output to, or None.
+
+    The file is found through the process itself (/proc/<pid>/fd/1), never from a path a client gives. Only a
+    regular file of this user named '<id>.output' in a 'tasks' folder (where Claude Code puts them) is read.
+    """
+    link = f"/proc/{pid}/fd/1"
+    try:
+        target = os.readlink(link)
+        name = _SHELL_OUTPUT_NAME.match(os.path.basename(target))
+        if not name or os.path.basename(os.path.dirname(target)) != "tasks":
+            return None
+        fd = os.open(link, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            return None
+        start = max(0, info.st_size - SHELL_OUTPUT_TAIL)
+        raw = os.pread(fd, SHELL_OUTPUT_TAIL, start)
+        if start:
+            raw = raw.split(b"\n", 1)[-1]  # drop the partial first line
+        return name.group(1), _clean_output(raw), info.st_size
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def running_shells(pane_pid: int, agent: str | None) -> list[dict]:
+    """Shells Claude Code is running now (background ones and the one it waits for), with their latest output.
+
+    [{id, command, started, size, output, truncated}], oldest first.
+    """
+    if agent != "claude":
+        return []
+    proc = _agent_process(pane_pid, agent)
+    if proc is None:
+        return []
+    try:
+        children = proc.children()
+    except psutil.Error:
+        return []
+    found = []
+    for child in children:
+        try:
+            cmdline = child.cmdline()
+            if "shell-snapshots" not in " ".join(cmdline[:3]):
+                continue
+            started = child.create_time()
+        except psutil.Error:
+            continue
+        output = _shell_output(child.pid)
+        if output is None:
+            continue
+        shell_id, text, size = output
+        found.append(
+            {
+                "id": shell_id,
+                "command": _shell_command(cmdline),
+                "started": started,
+                "size": size,
+                "output": text,
+                "truncated": size > SHELL_OUTPUT_TAIL,
+            }
+        )
+    found.sort(key=lambda s: s["started"])
+    return found[-SHELLS_MAX:]
 
 
 def _inside(path: Path, root: Path) -> bool:

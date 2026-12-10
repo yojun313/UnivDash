@@ -149,8 +149,8 @@ async def _resolve_log(pane: str):
     return path, agent
 
 
-async def _resolve_pane_log(pane: str):
-    """Session log file of the agent running in the pane (None if there is none) and the agent kind."""
+async def _pane_agent(pane: str):
+    """(pane info, agent kind) of the pane."""
     # Use a slightly stale list so we do not wait for the status check (a pane's pid · folder rarely change).
     # Query again if the pane is not in it
     windows = await asyncio.to_thread(tmux_service.cached_windows, 30)
@@ -161,7 +161,12 @@ async def _resolve_pane_log(pane: str):
     if target is None:
         raise KeyError(_("존재하지 않는 pane 입니다."))
     window, pane_info = target
-    agent = tmux_service.agent_of(pane_info.command) or window.agent
+    return pane_info, tmux_service.agent_of(pane_info.command) or window.agent
+
+
+async def _resolve_pane_log(pane: str):
+    """Session log file of the agent running in the pane (None if there is none) and the agent kind."""
+    pane_info, agent = await _pane_agent(pane)
     cwd = os.path.expanduser(pane_info.path)
     path = await asyncio.to_thread(
         transcript_service.find_log, pane_info.pid, agent, cwd
@@ -408,6 +413,20 @@ async def api_transcript_agents(pane: str):
         transcript_service.running_subagents, path, kind, pid
     )
     return {"agents": agents}
+
+
+@router.get("/api/transcript/shells", dependencies=api_auth)
+async def api_transcript_shells(pane: str):
+    """Shells the agent in this pane is running now (Claude Code background shells), with their latest output."""
+    try:
+        pane = await asyncio.to_thread(tmux_service.require_pane, pane)
+        pane_info, agent = await _pane_agent(pane)
+    except (TmuxError, KeyError) as error:
+        _raise_for(error)
+    shells = await asyncio.to_thread(
+        transcript_service.running_shells, pane_info.pid, agent
+    )
+    return {"shells": shells}
 
 
 class RenameSessionRequest(BaseModel):

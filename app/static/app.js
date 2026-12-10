@@ -2491,6 +2491,9 @@
       $('#termTitle').textContent = displayName(w);
       $('#promptInput').placeholder = promptPlaceholder(w);
       $('#termSubtitle').textContent = [statusLabel(w), windowNote(w), w.path].filter(Boolean).join(' · ');
+      const shellsBtn = $('#shellsBtn');
+      shellsBtn.classList.toggle('hidden', !(w.agent && w.shells));
+      shellsBtn.querySelector('.shells-count').textContent = w.shells ? String(w.shells) : '';
       $('#termStatusDot').className = `status-dot flex-shrink-0 ${w.status}`;
       const pill = $('#termAgent');
       pill.className = w.agent ? `agent-pill agent-${w.agent}` : 'agent-pill agent-shell';
@@ -4574,13 +4577,63 @@
       while (out.length && !out[out.length - 1].trim()) out.pop();
       return out.slice(-LIVE_LINES).join('\n');
     }
+    // Shells the agent runs in the background (Claude Code): the command and the latest output, refreshed while open.
+    const SHELLS_POLL_MS = 2000;
+    function shellsHtml(shells) {
+      if (!shells.length) return `<div class="shells-empty">${t('지금 실행 중인 셸이 없습니다.')}</div>`;
+      return shells.map((s) => `<section class="shell-item" data-shell-id="${escapeHtml(s.id)}">
+          <div class="shell-head"><i class="fas fa-gear fa-spin"></i><span class="shell-age">${escapeHtml(t('{time} 시작', { time: window.UnivDash.relativeTime(s.started * 1000) }))}</span>
+            <span class="shell-size">${s.truncated ? escapeHtml(t('마지막 부분만')) : ''}</span></div>
+          <pre class="shell-cmd">${escapeHtml(s.command || t('(명령을 알 수 없음)'))}</pre>
+          <pre class="shell-out">${s.output.trim() ? escapeHtml(s.output.replace(/\s+$/, '')) : `<span class="shell-none">${escapeHtml(t('아직 출력 없음'))}</span>`}</pre>
+        </section>`).join('');
+    }
+    function openShellsSheet() {
+      const pane = state.paneId;
+      if (!pane) return;
+      let open = true;
+      let timer = null;
+      infoSheet({
+        title: t('실행 중인 셸'),
+        subtitle: displayName(currentWindow() || {}) || '',
+        bodyHtml: `<div class="shells-list"><div class="shells-empty">${t('불러오는 중…')}</div></div>`,
+        onMount: (body) => {
+          const list = body.querySelector('.shells-list');
+          const tick = async () => {
+            if (!open || !list.isConnected) return;
+            try {
+              const data = await api('GET', `/api/transcript/shells?pane=${encodeURIComponent(pane)}`);
+              if (!open || !list.isConnected) return;
+              // Keep each output box scrolled where the user left it; one that was at the bottom follows new lines
+              const atBottom = {};
+              list.querySelectorAll('.shell-item').forEach((el) => {
+                const out = el.querySelector('.shell-out');
+                atBottom[el.dataset.shellId] = { bottom: out.scrollHeight - out.scrollTop - out.clientHeight < 24, top: out.scrollTop };
+              });
+              list.innerHTML = shellsHtml(data.shells || []);
+              list.querySelectorAll('.shell-item').forEach((el) => {
+                const out = el.querySelector('.shell-out');
+                const was = atBottom[el.dataset.shellId];
+                out.scrollTop = !was || was.bottom ? out.scrollHeight : was.top;
+              });
+            } catch (error) {
+              list.innerHTML = `<div class="shells-empty">${escapeHtml(error.message)}</div>`;
+            }
+            if (open) timer = setTimeout(tick, SHELLS_POLL_MS);
+          };
+          tick();
+        },
+        onClose: () => { open = false; clearTimeout(timer); },
+      });
+    }
+    $('#shellsBtn').addEventListener('click', openShellsSheet);
     let lastStatusKey = '';
     function updateChatStatus(screen) {
       const w = currentWindow();
       const status = w && agentOf(w) && modeFor(w) === 'log' ? chatStatusFrom(screen, w) : null;
       window.UnivDashChatUsage?.busy(status?.kind === 'busy');
       window.UnivDashChatUsage?.shells(w?.shells || 0);
-      const key = JSON.stringify(status);
+      const key = JSON.stringify([status, w?.shells || 0]);
       if (key === lastStatusKey) return;
       lastStatusKey = key;
       const stick = log.follow || logAtBottom();
@@ -4591,6 +4644,7 @@
         const showLive = status.live && chatLiveOpen(agentOf(w));
         chatStatus.innerHTML = `<div class="chat-status-row"><i class="fas fa-circle-notch fa-spin"></i><span class="chat-status-text">${escapeHtml(status.text)}</span>
           ${status.live ? `<button type="button" class="chat-live-toggle" data-live-toggle title="${showLive ? t('실시간 출력 접기') : t('실시간 출력 펼치기')}"><i class="fas fa-chevron-${showLive ? 'down' : 'up'}"></i></button>` : ''}
+          ${w.shells ? `<button type="button" data-shells-view title="${t('실행 중인 셸 출력 보기')}"><i class="fas fa-terminal"></i> ${t('셸 출력')}</button>` : ''}
           <button type="button" data-status-keys="Escape" title="${t('작업 중단 (Esc)')}">${t('중단')}</button></div>
           ${showLive ? `<pre class="chat-live">${escapeHtml(status.live)}</pre>` : ''}`;
         const livePre = chatStatus.querySelector('.chat-live');
@@ -4601,6 +4655,7 @@
       if (stick) pinBottom();
     }
     chatStatus.addEventListener('click', (event) => {
+      if (event.target.closest('[data-shells-view]')) { openShellsSheet(); return; }
       if (!event.target.closest('[data-live-toggle]')) return;
       toggleChatLive(agentOf(currentWindow()));
       lastStatusKey = '';

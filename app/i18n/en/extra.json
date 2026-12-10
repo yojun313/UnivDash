@@ -116,5 +116,13 @@
  "위치 정보가 없습니다. 다시 컴파일해 주십시오.": "There is no position data. Build again.",
  "이 위치에 해당하는 소스 줄을 찾지 못했습니다.": "No source line was found for this place.",
  "이 위치의 소스 파일은 열 수 없는 곳에 있습니다.": "The source file for this place is somewhere that cannot be opened.",
- "이 줄이 PDF 의 어디인지 찾지 못했습니다.": "This line could not be found in the PDF."
+ "이 줄이 PDF 의 어디인지 찾지 못했습니다.": "This line could not be found in the PDF.",
+ "지금 실행 중인 셸이 없습니다.": "No shells are running now.",
+ "실행 중인 셸": "Running shells",
+ "(명령을 알 수 없음)": "(command unknown)",
+ "셸 출력": "Shell output",
+ "마지막 부분만": "Last part only",
+ "아직 출력 없음": "No output yet",
+ "{time} 시작": "Started {time}",
+ "실행 중인 셸 출력 보기": "Show the output of running shells"
 }

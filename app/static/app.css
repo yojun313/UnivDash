@@ -2530,3 +2530,26 @@ html[data-ui-theme-mode="light"] .ud-usage-more { color: #2563eb; }
 #shellXterm.hidden, #shellKeys { display: none; }
 body.shell-xterm #termView .composer { display: none; }
 @media (max-width: 1023.98px) { body.shell-xterm #shellKeys { display: flex; } }
+
+/* Running shells sheet (Claude Code background shells: command + latest output) */
+#shellsBtn { gap: 3px; }
+#shellsBtn .shells-count { font-size: 10px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.chat-status button[data-shells-view] { color: #bfdbfe; background: rgba(59,130,246,.16); border-color: rgba(96,165,250,.3); }
+.chat-status button[data-shells-view] i { font-size: 10px; margin-right: 2px; }
+.shells-list { display: flex; flex-direction: column; gap: 10px; padding: 0 14px; }
+.shells-empty { padding: 14px; border: 1px dashed rgba(255,255,255,.15); border-radius: 12px; text-align: center; font-size: 12px; color: rgba(255,255,255,.45); }
+.shell-item { padding: 10px 11px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.06); min-width: 0; }
+.shell-head { display: flex; align-items: center; gap: 6px; font-size: 11px; color: rgba(255,255,255,.45); }
+.shell-head i { font-size: 10px; color: #60a5fa; }
+.shell-size { margin-left: auto; }
+.shell-cmd, .shell-out { margin: 6px 0 0; font-family: 'JetBrains Mono', ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.shell-cmd { max-height: 6.2em; overflow: auto; font-size: 11.5px; line-height: 1.45; color: #e2e8f0; font-weight: 600; }
+.shell-out { max-height: 45vh; overflow: auto; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.06); font-size: 11.5px; line-height: 1.5; color: #cbd5e1; }
+.shell-none { color: rgba(255,255,255,.35); font-style: italic; }
+html[data-ui-theme-mode="light"] .chat-status button[data-shells-view] { color: #1d4ed8; background: rgba(59,130,246,.1); border-color: rgba(59,130,246,.3); }
+html[data-ui-theme-mode="light"] .shells-empty { border-color: rgba(15,23,42,.15); color: rgba(15,23,42,.5); }
+html[data-ui-theme-mode="light"] .shell-item { background: rgba(15,23,42,.03); border-color: rgba(15,23,42,.08); }
+html[data-ui-theme-mode="light"] .shell-head { color: rgba(15,23,42,.5); }
+html[data-ui-theme-mode="light"] .shell-cmd { color: #0f172a; }
+html[data-ui-theme-mode="light"] .shell-out { background: #f1f5f9; border-color: rgba(15,23,42,.08); color: #334155; }
+html[data-ui-theme-mode="light"] .shell-none { color: rgba(15,23,42,.4); }
