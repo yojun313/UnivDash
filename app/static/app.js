@@ -1418,7 +1418,7 @@
   let lastRenderSignature = '';
   function renderAll(force = false) {
     renderStats();
-    const windowsSignature = state.windows.map((w) => [w.key, w.status, windowNote(w), w.path, w.agent, unreadActivity(w) > (state.seen[w.key] || 0), timeAgo(w.activity), w.panes.length]);
+    const windowsSignature = state.windows.map((w) => [w.key, w.status, w.shells || 0, w.background || 0, windowNote(w), w.path, w.agent, unreadActivity(w) > (state.seen[w.key] || 0), timeAgo(w.activity), w.panes.length]);
     const signature = JSON.stringify([windowsSignature, state.prefs, state.filter, state.search, state.showHidden, state.selectedKey]);
     if (!force && signature === lastRenderSignature) return;
     lastRenderSignature = signature;
@@ -4582,6 +4582,7 @@
     function shellsHtml(shells) {
       if (!shells.length) return `<div class="shells-empty">${t('지금 실행 중인 셸이 없습니다.')}</div>`;
       return shells.map((s) => `<section class="shell-item" data-shell-id="${escapeHtml(s.id)}">
+          ${s.description ? `<div class="shell-desc">${escapeHtml(s.description)}</div>` : ''}
           <div class="shell-head"><i class="fas fa-gear fa-spin"></i><span class="shell-age">${escapeHtml(t('{time} 시작', { time: window.UnivDash.relativeTime(s.started * 1000) }))}</span>
             <span class="shell-size">${s.truncated ? escapeHtml(t('마지막 부분만')) : ''}</span></div>
           <pre class="shell-cmd">${escapeHtml(s.command || t('(명령을 알 수 없음)'))}</pre>
@@ -4599,6 +4600,7 @@
         bodyHtml: `<div class="shells-list"><div class="shells-empty">${t('불러오는 중…')}</div></div>`,
         onMount: (body) => {
           const list = body.querySelector('.shells-list');
+          body.closest('.tdx-sheet')?.classList.add('wide', 'shells-sheet');
           const tick = async () => {
             if (!open || !list.isConnected) return;
             try {
@@ -4623,7 +4625,7 @@
           };
           tick();
         },
-        onClose: () => { open = false; clearTimeout(timer); },
+        onClose: () => { open = false; clearTimeout(timer); document.querySelector('.tdx-sheet.shells-sheet')?.classList.remove('wide', 'shells-sheet'); },
       });
     }
     $('#shellsBtn').addEventListener('click', openShellsSheet);

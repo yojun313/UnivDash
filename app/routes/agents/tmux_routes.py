@@ -423,8 +423,14 @@ async def api_transcript_shells(pane: str):
         pane_info, agent = await _pane_agent(pane)
     except (TmuxError, KeyError) as error:
         _raise_for(error)
+    log = await asyncio.to_thread(
+        transcript_service.find_log,
+        pane_info.pid,
+        agent,
+        os.path.expanduser(pane_info.path),
+    )
     shells = await asyncio.to_thread(
-        transcript_service.running_shells, pane_info.pid, agent
+        transcript_service.running_shells, pane_info.pid, agent, log
     )
     return {"shells": shells}
 

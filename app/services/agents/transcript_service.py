@@ -153,25 +153,106 @@ SHELLS_MAX = 20
 SHELL_OUTPUT_TAIL = 64 * 1024  # bytes read from the end of an output file
 SHELL_OUTPUT_LINES = 400
 _SHELL_OUTPUT_NAME = re.compile(r"^([A-Za-z0-9_-]{1,64})\.output$")
-_SHELL_EVAL = re.compile(
-    r"&& eval ('(?:[^']|'\"'\"'|'\\\\'')*')\s*<\s*/dev/null\s*&& pwd -P"
-)
 _ANSI = re.compile(
     r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]"
 )
 
 
 def _shell_command(cmdline: list[str]) -> str:
-    """The command Claude Code was asked to run, taken out of its wrapper ('' when the wrapper is not recognised)."""
+    """The command Claude Code was asked to run, taken out of its wrapper ('' when the wrapper is not recognised).
+
+    The wrapper ends with `eval '<command>' < /dev/null && pwd -P >| ...`. The script is split into shell words, so
+    the command (one quoted word) is never searched inside; the last `eval` whose word is followed by a `<` is it.
+    """
     script = cmdline[-1] if cmdline else ""
-    matches = list(_SHELL_EVAL.finditer(script))
-    if not matches:
+    if "eval" not in script:
         return ""
     try:
-        words = shlex.split(matches[-1].group(1))
+        lexer = shlex.shlex(script, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        words = list(lexer)
     except ValueError:
         return ""
-    return words[0][:4000] if len(words) == 1 else ""
+    found = ""
+    for index, word in enumerate(words[:-2]):
+        if word == "eval" and words[index + 2].startswith("<"):
+            found = words[index + 1]
+    return found[:4000]
+
+
+# Background shell id → (command, description) from the conversation log, read incrementally per log file:
+# path → {"offset", "calls": {tool_use_id: (command, description)}, "ids": {shell id: (command, description)}}
+_SHELL_LOG_CACHE: OrderedDict[str, dict] = OrderedDict()
+_SHELL_LOG_FILES = 16
+_SHELL_ID_IN_RESULT = re.compile(r"\bID: ([A-Za-z0-9_-]{1,64})\b")
+_shell_log_lock = threading.Lock()
+
+
+def _shell_commands(log: Path | None) -> dict[str, tuple[str, str]]:
+    """Commands (and their descriptions) of the background shells started in this conversation, by shell id.
+
+    Claude Code answers a background Bash call with "Command running in background with ID: <id>. Output is being
+    written to: .../<id>.output"; the call itself holds the command. Only the part of the log added since the last
+    look is read.
+    """
+    if log is None:
+        return {}
+    key = str(log)
+    with _shell_log_lock:
+        entry = _SHELL_LOG_CACHE.pop(key, None) or {"offset": 0, "calls": {}, "ids": {}}
+        try:
+            size = log.stat().st_size
+            if size < entry["offset"]:
+                entry = {"offset": 0, "calls": {}, "ids": {}}  # the file was replaced
+            with log.open("rb") as handle:
+                handle.seek(entry["offset"])
+                for raw in handle:
+                    if not raw.endswith(b"\n"):
+                        break  # a line still being written: read it next time
+                    entry["offset"] += len(raw)
+                    if b'"Bash"' not in raw and b"tool_result" not in raw:
+                        continue
+                    _shell_log_line(raw, entry)
+        except OSError:
+            pass
+        _SHELL_LOG_CACHE[key] = entry
+        while len(_SHELL_LOG_CACHE) > _SHELL_LOG_FILES:
+            _SHELL_LOG_CACHE.popitem(last=False)
+        return dict(entry["ids"])
+
+
+def _shell_log_line(raw: bytes, entry: dict) -> None:
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return
+    content = (
+        (data.get("message") or {}).get("content") if isinstance(data, dict) else None
+    )
+    if not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "tool_use" and block.get("name") == "Bash":
+            args = block.get("input") or {}
+            if isinstance(args, dict) and isinstance(args.get("command"), str):
+                entry["calls"][str(block.get("id"))] = (
+                    args["command"][:4000],
+                    str(args.get("description") or "")[:300],
+                )
+                if len(entry["calls"]) > 5000:
+                    entry["calls"].pop(next(iter(entry["calls"])))
+        elif block.get("type") == "tool_result":
+            call = entry["calls"].get(str(block.get("tool_use_id")))
+            if call is None:
+                continue
+            text = _blocks_text(block.get("content"))
+            if ".output" not in text:
+                continue
+            match = _SHELL_ID_IN_RESULT.search(text)
+            if match:
+                entry["ids"][match.group(1)] = call
 
 
 def _clean_output(raw: bytes) -> str:
@@ -215,10 +296,13 @@ def _shell_output(pid: int) -> tuple[str, str, int] | None:
         os.close(fd)
 
 
-def running_shells(pane_pid: int, agent: str | None) -> list[dict]:
+def running_shells(
+    pane_pid: int, agent: str | None, log: Path | None = None
+) -> list[dict]:
     """Shells Claude Code is running now (background ones and the one it waits for), with their latest output.
 
-    [{id, command, started, size, output, truncated}], oldest first.
+    [{id, command, description, started, size, output, truncated}], oldest first. The command comes from the
+    conversation log when it can (log), otherwise from the shell's own command line.
     """
     if agent != "claude":
         return []
@@ -229,6 +313,7 @@ def running_shells(pane_pid: int, agent: str | None) -> list[dict]:
         children = proc.children()
     except psutil.Error:
         return []
+    known = None
     found = []
     for child in children:
         try:
@@ -242,10 +327,14 @@ def running_shells(pane_pid: int, agent: str | None) -> list[dict]:
         if output is None:
             continue
         shell_id, text, size = output
+        if known is None:
+            known = _shell_commands(log)
+        command, description = known.get(shell_id) or (_shell_command(cmdline), "")
         found.append(
             {
                 "id": shell_id,
-                "command": _shell_command(cmdline),
+                "command": command,
+                "description": description,
                 "started": started,
                 "size": size,
                 "output": text,
