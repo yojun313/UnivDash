@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.i18n import _
 from app.services.agents import pty_service
+from app.services.agents.tmux_service import TmuxError
 from app.services.core.auth_service import AuthService
 
 router = APIRouter()
@@ -22,6 +23,8 @@ class NewTerminal(BaseModel):
     cwd: str = Field(default="", max_length=4096)
     cols: int = Field(default=100, ge=10, le=500)
     rows: int = Field(default=30, ge=3, le=300)
+    # A tmux shell window to show as a terminal (a client attached to it) instead of a new shell
+    tmux_pane: str | None = Field(default=None, max_length=32)
 
 
 @router.get("/api/pty", dependencies=api_auth)
@@ -32,7 +35,14 @@ async def list_terminals():
 @router.post("/api/pty", dependencies=api_auth)
 async def create_terminal(body: NewTerminal):
     try:
-        terminal = pty_service.create(body.cwd or None, body.cols, body.rows)
+        # Not in a thread: the PTY is registered on the running event loop (the tmux calls are short)
+        terminal = pty_service.create(
+            body.cwd or None, body.cols, body.rows, body.tmux_pane or None
+        )
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=error.args[0]) from error
+    except TmuxError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
     except (ValueError, OSError) as error:
         raise HTTPException(
             status_code=400,
@@ -40,7 +50,11 @@ async def create_terminal(body: NewTerminal):
             if isinstance(error, ValueError)
             else _("터미널을 열지 못했습니다."),
         ) from error
-    logger.info("Terminal opened · %s · %s", terminal.id, terminal.cwd)
+    logger.info(
+        "Terminal opened · %s · %s",
+        terminal.id,
+        f"tmux {terminal.tmux_pane}" if terminal.tmux_pane else terminal.cwd,
+    )
     return terminal.info()
 
 

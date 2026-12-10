@@ -675,6 +675,36 @@ def fit_window(pane_id: str, cols: int, rows: int) -> bool:
     return True
 
 
+def attach_view(pane_id: str) -> tuple[list[str], int, bool]:
+    """Command that attaches a terminal to the pane's tmux window, for showing a shell window as a real terminal.
+
+    Returns (argv, status line rows, status line at the top). Only a client is attached: ending that process
+    (closing the tab, SIGHUP) just detaches it and the window keeps running. Never starts a tmux server.
+    The window gets back the default size rule so it follows the terminal (the dashboard pinned it with resize-window).
+    """
+    pane_id = require_pane(pane_id)
+    info = _run(
+        [
+            "display-message",
+            "-p",
+            "-t",
+            pane_id,
+            f"#{{socket_path}}{SEP}#{{status}}{SEP}#{{status-position}}",
+        ]
+    ).split(SEP)
+    if len(info) != 3 or not info[0].startswith("/"):
+        raise TmuxError(_("tmux 를 실행하지 못했습니다."))
+    socket_path, status, position = info
+    status = status.strip()
+    rows = 0 if status in {"", "off"} else int(status) if status.isdigit() else 1
+    try:
+        _run(["set-option", "-w", "-u", "-t", pane_id, "window-size"])
+    except TmuxError:
+        pass
+    argv = [TMUX, "-S", socket_path, "attach-session", "-t", pane_id]
+    return argv, max(0, min(rows, 5)), position.strip() == "top"
+
+
 def check_new_session(name: str, path: str) -> Path:
     """Check that a new session can be created and return its working folder."""
     if not SESSION_NAME.match(name or ""):

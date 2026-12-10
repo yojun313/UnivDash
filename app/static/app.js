@@ -1807,6 +1807,7 @@
         const next = activateNext ? (termTabs[index] || termTabs[index - 1]) : null;
         if (next && byKey().has(next)) { select(next, { pushHistory: false }); return; }
         state.selectedKey = null; state.paneId = null;
+        closeShellView();
         socket.send({ t: 'unsub' });
         socket.send({ t: 'logunsub' });
         $('#termView').classList.remove('open');
@@ -2020,6 +2021,7 @@
       renderAttachments();
       log.pane = null;
       applyMode();
+      syncDirectDefault();
       subscribe();
       renderAll(true);
     }
@@ -2039,6 +2041,8 @@
     function replaceHash(key) { try { window.history.replaceState(window.history.state, '', key ? `#${encodeURIComponent(key)}` : location.pathname); } catch (e) { /* noop */ } }
 
     function closeTerm(fromPopstate = false) {
+      closeShellView();
+      document.body.classList.remove('shell-xterm');
       saveDraft();
       exitDirect();
       input.blur();
@@ -2651,6 +2655,7 @@
     });
     socket.on('gone', (message) => {
       if (message.pane !== state.paneId) return;
+      closeShellView();
       toast(t('창이 닫혔습니다.'), 'info');
       if (desktopQuery.matches) {
         state.selectedKey = null; state.paneId = null;
@@ -3033,26 +3038,67 @@
     // ── Input: direct input mode (every key goes straight to the terminal) ──
     const directBtn = $('#directBtn');
     let directQueue = Promise.resolve();
+    // Codex treats keys arriving right after typed text as a paste, and an Enter inside that burst becomes a line
+    // break instead of sending. Korean input (IME) hands over the whole syllable at once just before Enter, so this
+    // happened often → an Enter that follows text closely waits a moment (the prompt box does the same on the server).
+    const DIRECT_ENTER_GAP = 250;
+    let directTextAt = 0;
     function queueDirect(message) {
       if (!state.paneId) return;
       stickBottom = true;
       const payload = { ...message, pane: state.paneId };
-      directQueue = directQueue.then(() => socket.send(payload)).catch(() => {});
+      const isEnter = payload.t === 'keys' && payload.keys?.length === 1 && payload.keys[0] === 'Enter';
+      directQueue = directQueue.then(async () => {
+        const wait = isEnter ? DIRECT_ENTER_GAP - (Date.now() - directTextAt) : 0;
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (payload.t === 'text') directTextAt = Date.now();
+        return socket.send(payload);
+      }).catch(() => {});
     }
-    function enterDirect() {
+    let directAuto = false;   // turned on by itself because a shell window was opened (not by the ⌨ button)
+    function enterDirect({ auto = false } = {}) {
+      const was = document.body.classList.contains('direct-mode');
       document.body.classList.add('direct-mode');
       directBtn.setAttribute('aria-pressed', 'true');
+      directAuto = auto;
       resetDirect();
-      direct.focus({ preventScroll: true });
-      toast(t('직접 입력 모드: 누르는 키가 바로 터미널로 전달됩니다.'), 'info', null, 2400);
+      // Like the Terminal tab: on a phone the keyboard is not pushed up by itself, a tap on the screen brings it
+      if (!auto || !coarsePointer) direct.focus({ preventScroll: true });
+      if (!auto && !was) toast(t('직접 입력 모드: 누르는 키가 바로 터미널로 전달됩니다.'), 'info', null, 2400);
     }
     function exitDirect() {
+      directAuto = false;
       if (!document.body.classList.contains('direct-mode')) return;
       document.body.classList.remove('direct-mode');
       directBtn.setAttribute('aria-pressed', 'false');
       direct.blur();
     }
-    directBtn.addEventListener('click', () => (document.body.classList.contains('direct-mode') ? exitDirect() : enterDirect()));
+    // A shell-only tmux window (no agent) opens in direct input mode, like a Terminal tab: keys go straight to the shell.
+    // Turning it off with ⌨ (or Shift+Esc) is remembered for that window.
+    const directOff = new Set(store.get('direct-off', []).filter((k) => typeof k === 'string'));
+    function rememberDirectOff(key, off) {
+      if (!key || directOff.has(key) === off) return;
+      if (off) directOff.add(key); else directOff.delete(key);
+      while (directOff.size > 200) directOff.delete(directOff.values().next().value);
+      store.set('direct-off', [...directOff]);
+    }
+    function syncDirectDefault() {
+      const w = currentWindow();
+      if (!w) return;
+      if (modeFor(w) === 'screen' && !agentOf(w) && !directOff.has(w.key)) enterDirect({ auto: true });
+      else if (agentOf(w) && directAuto) exitDirect();
+    }
+    function userExitDirect() {
+      const w = currentWindow();
+      if (w && !agentOf(w)) rememberDirectOff(w.key, true);
+      exitDirect();
+    }
+    directBtn.addEventListener('click', () => {
+      if (document.body.classList.contains('direct-mode')) { userExitDirect(); return; }
+      const w = currentWindow();
+      if (w && !agentOf(w)) rememberDirectOff(w.key, false);
+      enterDirect();
+    });
     $('#directBanner').addEventListener('click', () => direct.focus({ preventScroll: true }));
     scroll.addEventListener('click', () => {
       if (document.body.classList.contains('direct-mode') && !window.getSelection()?.toString()) direct.focus({ preventScroll: true });
@@ -3079,7 +3125,7 @@
       }
       if (key) {
         event.preventDefault();
-        if (key === 'Escape' && event.shiftKey) { exitDirect(); return; }
+        if (key === 'Escape' && event.shiftKey) { userExitDirect(); return; }
         queueDirect({ t: 'keys', keys: [key] });
       }
     });
@@ -3129,23 +3175,85 @@
     let termMode = store.get('term-mode-v2', 'log');
 
     function agentOf(w) { return w?.agent || null; }
-    function modeFor(w) { return agentOf(w) ? termMode : 'screen'; }
+    // Agent windows: chat or terminal screen. Shell windows: a real terminal (xterm attached to the tmux window),
+    // or the screen view when that is not possible
+    const shellFailed = new Set();
+    const xtermReady = () => !!(window.UnivDashPty?.view && window.Terminal && window.FitAddon);
+    function modeFor(w) {
+      if (agentOf(w)) return termMode;
+      return w && xtermReady() && !shellFailed.has(w.key) ? 'xterm' : 'screen';
+    }
     function activeScroll() { return modeFor(currentWindow()) === 'log' ? logScroll : scroll; }
+
+    // ── Shell window as a terminal: a tmux client attached on the server, shown with xterm (like a Terminal tab).
+    // Leaving the window ends only that client (detach); the tmux window keeps running.
+    const shellHost = $('#shellXterm');
+    let shellView = null;   // { pane, id, client }
+    let shellSeq = 0;
+    function closeShellView() {
+      shellSeq += 1;
+      if (!shellView) return;
+      const { id, client } = shellView;
+      shellView = null;
+      client?.dispose();
+      if (id) window.UnivDashPty?.kill(id);
+    }
+    function focusShellView() {
+      requestAnimationFrame(() => { shellView?.client?.refit(); if (!coarsePointer) shellView?.client?.focus(); });
+    }
+    async function openShellView(pane) {
+      if (!pane) return;
+      if (shellView?.pane === pane && (!shellView.client || !shellView.client.dead)) { focusShellView(); return; }
+      closeShellView();
+      const seq = shellSeq;
+      const key = state.selectedKey;
+      shellView = { pane, id: null, client: null };
+      try {
+        const info = await window.UnivDashPty.view(pane);
+        if (seq !== shellSeq || state.paneId !== pane) { window.UnivDashPty.kill(info.id); return; }
+        shellView.id = info.id;
+        shellView.client = window.UnivDashPty.attach(shellHost, info.id, { statusRows: info.status_rows, statusTop: info.status_top });
+        focusShellView();
+      } catch (error) {
+        if (seq !== shellSeq) return;
+        shellView = null;
+        // Could not attach: this window falls back to the screen view with the input box
+        if (key) shellFailed.add(key);
+        toast(error.message, 'error');
+        applyMode();
+        syncDirectDefault();
+      }
+    }
+    // Clicking the terminal area gives it the keyboard (also brings up the phone keyboard)
+    shellHost.addEventListener('click', () => shellView?.client?.focus());
+    const shellKeys = $('#shellKeys');
+    if (shellKeys) {
+      shellKeys.innerHTML = ['Esc', 'Tab', '^C', '^D', '↑', '↓', '←', '→', '^R', '^L', '^Z', '|', '~', '/', '-', 'Home', 'End', 'PgUp', 'PgDn']
+        .map((k) => `<button type="button" class="key-chip ${k === '^C' ? 'key-danger' : k === 'Esc' ? 'key-accent' : ''}" data-shell-key="${escapeHtml(k)}">${escapeHtml(k)}</button>`).join('');
+      shellKeys.addEventListener('pointerdown', (event) => { if (event.target.closest('[data-shell-key]')) event.preventDefault(); });
+      shellKeys.addEventListener('click', (event) => {
+        const k = event.target.closest('[data-shell-key]')?.dataset.shellKey;
+        if (k && shellView?.client) { vibrate(6); shellView.client.sendKeys(window.UnivDashPty.KEYS[k]); }
+      });
+    }
 
     function applyMode() {
       const w = currentWindow();
       const mode = modeFor(w);
       $('#termModes').classList.toggle('hidden', !agentOf(w));
       $$('#termModes [data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
-      scroll.classList.toggle('hidden', mode === 'log');
+      scroll.classList.toggle('hidden', mode !== 'screen');
       logScroll.classList.toggle('hidden', mode !== 'log');
-      $('#termViewBtn').classList.toggle('hidden', mode === 'log');
+      shellHost.classList.toggle('hidden', mode !== 'xterm');
+      document.body.classList.toggle('shell-xterm', mode === 'xterm');
+      $('#termViewBtn').classList.toggle('hidden', mode !== 'screen');
       $('#chatSearchBtn').classList.toggle('hidden', mode !== 'log');
       $('#chatUsageBtn').classList.toggle('hidden', mode !== 'log');
       if (mode !== 'log') { hideChatSearch(); window.UnivDashChatUsage?.close(); }
       window.UnivDashChatUsage?.modeChanged();
       // In chat mode the terminal direct-input (⌨) button is hidden
       if (mode === 'log') exitDirect();
+      if (mode !== 'xterm') closeShellView();
       $('#directBtn').classList.toggle('hidden', mode === 'log');
       jumpBtn.classList.add('hidden');
       clearInterval(log.timer);
@@ -3157,6 +3265,7 @@
         log.timer = setInterval(() => { if (document.visibilityState === 'visible' && !socket.open) (log.available ? pollLog() : loadLatestLog()); }, 6000);
       } else {
         socket.send({ t: 'logunsub' });
+        if (mode === 'xterm') { exitDirect(); openShellView(state.paneId); return; }
         fitTmux(true);
         // Draw now the terminal screen that was deferred while the chat was shown in lite mode
         if (screenDeferred && lastScreen && lastScreen.pane === state.paneId) { screenDeferred = false; renderScreen(lastScreen); }
@@ -4798,7 +4907,7 @@
         if (!paneStillThere) { state.paneId = pickPane(w); subscribe(); }
         renderHeader();
         // When the agent starts or stops, the Chat/Terminal switch follows
-        if ($('#termModes').classList.contains('hidden') === !!agentOf(w)) applyMode();
+        if ($('#termModes').classList.contains('hidden') === !!agentOf(w)) { applyMode(); syncDirectDefault(); }
       }
     }
 

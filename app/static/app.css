@@ -627,6 +627,8 @@ html[data-ui-theme-mode="light"] .cs-item mark, html[data-ui-theme-mode="light"]
 .msg-sub summary .sub-time { flex-shrink: 0; font-size: 10px; color: #64748b; }
 .msg-tool .sub-live { max-height: 420px; overflow: auto; padding: 8px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 6px; background: rgba(0,0,0,.12); }
 .msg-tool .sub-live:empty { display: none; }
+/* Items keep their own height and the box scrolls (a tool card has overflow:hidden, so as a flex item it would be squeezed to a thin line) */
+.msg-tool .sub-live > * { flex-shrink: 0; }
 /* Code changes (diff) — like the terminal */
 .msg-diff summary .df-stat, .df-head .df-stat { flex-shrink: 0; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; }
 .df-stat b { font-weight: 700; }
@@ -1479,6 +1481,8 @@ html[data-ui-theme-mode="light"] .wt-kind.pty { color: #15803d; background: rgba
 .pty-screen.hidden { display: none; }
 .pty-screen .xterm { height: 100%; }
 .pty-screen .xterm-viewport { background: #0b0f19 !important; }
+.pty-screen.pty-clip { overflow: hidden; clip-path: inset(0 0 var(--pty-cut, 0px) 0); }
+.pty-screen.pty-clip .xterm { transform: translateY(var(--pty-shift, 0px)); }
 .pty-keys { background: rgba(8,11,20,.9); border-top: 1px solid rgba(255,255,255,.08); padding-bottom: 8px; }
 html.kb-open .pty-keys.safe-bottom { padding-bottom: 6px !important; }
 
@@ -2520,3 +2524,9 @@ html[data-ui-theme-mode="light"] .ud-usage-win { background: rgba(15,23,42,.03);
 html[data-ui-theme-mode="light"] .ud-usage-bar { background: rgba(15,23,42,.1); }
 html[data-ui-theme-mode="light"] .ud-usage-part { color: #475569; }
 html[data-ui-theme-mode="light"] .ud-usage-more { color: #2563eb; }
+
+/* Shell tmux window shown as a terminal (xterm attached to the window): nothing below it but, on phones, the key row */
+#shellXterm { position: absolute; inset: 0; }
+#shellXterm.hidden, #shellKeys { display: none; }
+body.shell-xterm #termView .composer { display: none; }
+@media (max-width: 1023.98px) { body.shell-xterm #shellKeys { display: flex; } }

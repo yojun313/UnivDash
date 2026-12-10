@@ -1,8 +1,10 @@
-"""Terminal (not tmux): starts a login shell on the server in a pseudo-terminal (PTY) and connects it over WebSocket.
+"""Terminal: starts a login shell on the server in a pseudo-terminal (PTY) and connects it over WebSocket.
 
 - The shell lives apart from the browser connection → after a reload or a visit to another page the tab reattaches
   and the recent output (scrollback) continues.
 - When the shell ends (exit), the attached screens are told and it leaves the list. Closing the tab ends the shell too.
+- A tmux shell window can be shown the same way: the PTY then runs a tmux client attached to that window
+  (tmux_pane). Ending it only detaches the client; the tmux window keeps running.
 - The dashboard's secrets (SECRET_KEY · ADMIN_PASS etc. from .env) are not passed into the shell environment.
 """
 
@@ -24,6 +26,9 @@ from app.i18n import _
 from app.services.server.pm2_service import update_env
 
 MAX_TERMINALS = 12
+MAX_TMUX_VIEWS = 24
+# A tmux view with no screen attached only keeps the window marked as attached: detach it soon
+ORPHAN_VIEW_SECONDS = 60
 # End the shell after 10 minutes with no screen attached (the browser window was closed)
 ORPHAN_SECONDS = 600
 SCROLLBACK_CHARS = 400_000
@@ -82,6 +87,9 @@ class Terminal:
     decoder: object = field(
         default_factory=lambda: codecs.getincrementaldecoder("utf-8")(errors="replace")
     )
+    tmux_pane: str | None = None  # set: a tmux client attached to this pane's window
+    status_rows: int = 0  # rows of tmux's status line (the screen hides them)
+    status_top: bool = False
 
     def info(self) -> dict:
         return {
@@ -90,6 +98,9 @@ class Terminal:
             "created": self.created,
             "alive": self.alive,
             "exit_code": self.exit_code,
+            "tmux_pane": self.tmux_pane,
+            "status_rows": self.status_rows,
+            "status_top": self.status_top,
         }
 
 
@@ -97,7 +108,17 @@ _terminals: dict[str, Terminal] = {}
 
 
 def list_terminals() -> list[dict]:
-    return [t.info() for t in _terminals.values()]
+    """Plain shells only (tmux views belong to the window they show, not to the Terminal tabs)."""
+    return [t.info() for t in _terminals.values() if not t.tmux_pane]
+
+
+def _close_oldest_view() -> None:
+    views = sorted(
+        (t for t in _terminals.values() if t.alive and t.tmux_pane),
+        key=lambda t: (bool(t.clients), t.created),
+    )
+    if views:
+        kill(views[0].id)
 
 
 def get(terminal_id: str) -> Terminal | None:
@@ -110,25 +131,40 @@ def _set_size(fd: int, cols: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
-def create(cwd: str | None, cols: int = 100, rows: int = 30) -> Terminal:
+def create(
+    cwd: str | None, cols: int = 100, rows: int = 30, tmux_pane: str | None = None
+) -> Terminal:
     alive = [t for t in _terminals.values() if t.alive]
-    if len(alive) >= MAX_TERMINALS:
+    if tmux_pane:
+        if sum(1 for t in alive if t.tmux_pane) >= MAX_TMUX_VIEWS:
+            _close_oldest_view()
+    elif sum(1 for t in alive if not t.tmux_pane) >= MAX_TERMINALS:
         raise ValueError(
             _(
                 "터미널은 한 번에 {count}개까지 열 수 있습니다. 안 쓰는 탭을 닫아 주십시오.",
                 count=MAX_TERMINALS,
             )
         )
-    directory = Path(os.path.expanduser(cwd or "~"))
-    if not directory.is_dir():
+    status_rows, status_top = 0, False
+    if tmux_pane:
+        from app.services.agents import tmux_service
+
+        argv, status_rows, status_top = tmux_service.attach_view(tmux_pane)
         directory = Path.home()
-    shell = _shell()
+    else:
+        directory = Path(os.path.expanduser(cwd or "~"))
+        if not directory.is_dir():
+            directory = Path.home()
+        shell = _shell()
+        argv = [shell, "-l"]
     env = _env()
     pid, fd = pty.fork()
-    if pid == 0:  # child: becomes the shell right away (only exec after fork)
+    if (
+        pid == 0
+    ):  # child: becomes the shell (or the tmux client) right away (only exec after fork)
         try:
             os.chdir(directory)
-            os.execvpe(shell, [shell, "-l"], env)
+            os.execvpe(argv[0], argv, env)
         finally:
             os._exit(127)
     _set_size(fd, cols, rows)
@@ -138,6 +174,9 @@ def create(cwd: str | None, cols: int = 100, rows: int = 30) -> Terminal:
         fd=fd,
         cwd=str(directory),
         created=time.time(),
+        tmux_pane=tmux_pane or None,
+        status_rows=status_rows,
+        status_top=status_top,
     )
     terminal.detached_at = time.monotonic()
     _terminals[terminal.id] = terminal
@@ -175,7 +214,8 @@ def _ensure_sweeper(loop) -> None:
                 terminal.alive
                 and not terminal.clients
                 and terminal.detached_at
-                and now - terminal.detached_at > ORPHAN_SECONDS
+                and now - terminal.detached_at
+                > (ORPHAN_VIEW_SECONDS if terminal.tmux_pane else ORPHAN_SECONDS)
             ):
                 kill(terminal.id)
         loop.call_later(30, sweep)

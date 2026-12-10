@@ -1,5 +1,5 @@
 // Terminal (not tmux): an xterm.js screen attached to a server PTY over WebSocket.
-// UnivDashPty.create(cwd) → starts a shell on the server and returns { id }.
+// UnivDashPty.create(cwd) → starts a shell on the server and returns { id }. UnivDashPty.view(pane) → a terminal showing a tmux window.
 // UnivDashPty.attach(container, id, { onTitle, onExit, onGone }) → attaches a screen (reconnects when dropped and continues from the recent output).
 (function () {
   'use strict';
@@ -23,12 +23,20 @@
     const rows = 30;
     return api('/api/pty', { method: 'POST', body: { cwd, cols, rows } });
   }
+  // A tmux shell window shown as a terminal: the server attaches a tmux client to it (closing only detaches)
+  async function view(pane) {
+    return api('/api/pty', { method: 'POST', body: { tmux_pane: pane, cols: 100, rows: 30 } });
+  }
   async function list() { return (await api('/api/pty')).terminals; }
   async function kill(id) { try { await api(`/api/pty/${encodeURIComponent(id)}`, { method: 'DELETE' }); } catch (e) { /* already gone */ } }
 
   function attach(container, id, handlers = {}) {
     const el = document.createElement('div');
     el.className = 'pty-screen';
+    // tmux view: tmux draws its status line in the last (or first) rows → the terminal is made that many rows
+    // taller than the box and those rows are cut off, so only the window itself shows, like a plain terminal
+    const hidden = Math.max(0, Math.min(5, handlers.statusRows || 0));
+    if (hidden) el.classList.add('pty-clip');
     container.appendChild(el);
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const term = new window.Terminal({
@@ -84,7 +92,18 @@
 
     function refit() {
       if (!el.offsetParent) return;   // a hidden tab cannot be measured
-      try { fit.fit(); } catch (e) { /* noop */ }
+      try {
+        if (!hidden) { fit.fit(); return; }
+        const size = fit.proposeDimensions();
+        if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows)) return;
+        const rows = size.rows + hidden;
+        if (term.cols !== size.cols || term.rows !== rows) term.resize(size.cols, rows);
+        const screen = el.querySelector('.xterm-screen');
+        const cell = screen && term.rows ? screen.getBoundingClientRect().height / term.rows : 0;
+        el.style.setProperty('--pty-shift', handlers.statusTop && cell ? `${-cell * hidden}px` : '0px');
+        // Cut exactly below the window's own rows (the space left under the last whole row would show part of the status line)
+        el.style.setProperty('--pty-cut', cell ? `${Math.max(0, el.clientHeight - cell * size.rows)}px` : '0px');
+      } catch (e) { /* noop */ }
     }
     const observer = new ResizeObserver(() => refit());
     observer.observe(el);
@@ -107,5 +126,5 @@
     '|': '|', '~': '~', '/': '/', '-': '-',
   };
 
-  window.UnivDashPty = { create, list, kill, attach, KEYS };
+  window.UnivDashPty = { create, view, list, kill, attach, KEYS };
 })();

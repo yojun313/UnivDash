@@ -122,6 +122,8 @@
                             <div id="termScreen" class="term-screen wrap"><div class="term-inner"></div></div>
                             <button id="loadMoreBtn" type="button" class="hidden"></button>
                         </div>
+                        <!-- Shell window (no agent): a real terminal attached to the tmux window, like a Terminal tab -->
+                        <div id="shellXterm" class="pty-host hidden" aria-label="{{ t('터미널') }}"></div>
                         <div id="logScroll" class="terminal absolute inset-0 overflow-auto overscroll-contain hidden" aria-label="{{ t('채팅') }}">
                             <div id="logOlder" class="log-older hidden"></div>
                             <div id="logList" class="chat-list"></div>
@@ -149,6 +151,7 @@
                         <div id="termOffline" class="hidden absolute inset-x-0 top-0 m-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-center text-[11px] font-bold text-amber-300 backdrop-blur">{{ t("연결이 끊어져 다시 연결하는 중입니다...") }}</div>
                     </div>
 
+                    <div id="shellKeys" class="keybar pty-keys gap-1.5 overflow-x-auto no-scrollbar px-2 pt-2 safe-bottom" aria-label="{{ t('특수 키') }}"></div>
                     <div class="composer glass border-0 border-t border-white/10 flex-shrink-0 safe-bottom">
                         <div id="keyBar" class="keybar hidden flex gap-1.5 overflow-x-auto no-scrollbar px-2 md:px-3 pt-2" aria-label="{{ t('특수 키') }}">
                             <button type="button" class="key-chip key-accent" data-keys="Escape">Esc</button>
