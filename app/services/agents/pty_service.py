@@ -287,6 +287,18 @@ def resize(terminal: Terminal, cols: int, rows: int) -> None:
         _set_size(terminal.fd, cols, rows)
 
 
+def fit_view(terminal: Terminal, cols: int, rows: int) -> None:
+    """For a tmux view, make the window as large as the terminal (blocking: runs tmux)."""
+    if not (terminal.alive and terminal.tmux_pane):
+        return
+    from app.services.agents import tmux_service
+
+    try:
+        tmux_service.fit_view(terminal.tmux_pane, cols, rows - terminal.status_rows)
+    except tmux_service.TmuxError:
+        pass
+
+
 def kill(terminal_id: str) -> bool:
     terminal = _terminals.pop(terminal_id, None)
     if not terminal:

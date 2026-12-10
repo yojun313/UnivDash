@@ -114,13 +114,16 @@ async def terminal_socket(websocket: WebSocket, terminal_id: str):
                 pty_service.write(terminal, message["d"])
             elif message.get("t") == "resize":
                 try:
-                    pty_service.resize(
-                        terminal,
+                    cols, rows = (
                         int(message.get("cols", 100)),
                         int(message.get("rows", 30)),
                     )
+                    pty_service.resize(terminal, cols, rows)
                 except (TypeError, ValueError, OSError):
-                    pass
+                    continue
+                if terminal.tmux_pane:
+                    # tmux runs in a thread; only the size changes, the pty fd is not touched there
+                    await asyncio.to_thread(pty_service.fit_view, terminal, cols, rows)
     except WebSocketDisconnect:
         pass
     finally:

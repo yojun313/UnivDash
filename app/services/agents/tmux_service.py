@@ -675,6 +675,23 @@ def fit_window(pane_id: str, cols: int, rows: int) -> bool:
     return True
 
 
+def fit_view(pane_id: str, cols: int, rows: int) -> None:
+    """Pin the pane's window to the size of the dashboard terminal attached to it (rows without the status line).
+
+    tmux's own size rule can leave the window smaller than that terminal - a `window-size smallest` setting, or
+    another smaller client on the same session - and the unused area is then filled with dots. The terminal the
+    user is looking at decides the size instead; a smaller client elsewhere just sees part of the window.
+    """
+    cols = max(MIN_COLS, min(MAX_COLS, int(cols)))
+    rows = max(MIN_ROWS, min(MAX_ROWS, int(rows)))
+    size = _run(
+        ["display-message", "-p", "-t", pane_id, "#{window_width} #{window_height}"]
+    ).split()
+    if size == [str(cols), str(rows)]:
+        return
+    _run(["resize-window", "-t", pane_id, "-x", str(cols), "-y", str(rows)])
+
+
 def attach_view(pane_id: str) -> tuple[list[str], int, bool]:
     """Command that attaches a terminal to the pane's tmux window, for showing a shell window as a real terminal.
 
